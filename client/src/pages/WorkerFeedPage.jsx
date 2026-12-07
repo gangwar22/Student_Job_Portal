@@ -9,7 +9,6 @@ import {
   RefreshCw,
   Search,
   SlidersHorizontal,
-  Sparkles,
 } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { RatingBadge } from '../components/RatingBadge';
@@ -51,7 +50,7 @@ export function WorkerFeedPage({ onLocationUpdate }) {
     setError('');
     if (!navigator.geolocation) {
       setPermissionDenied(true);
-      setLocationLabel('GPS unavailable. Choose your area manually below.');
+      setLocationLabel('GPS unavailable. Choose your area below.');
       return;
     }
     navigator.geolocation.getCurrentPosition(
@@ -64,7 +63,7 @@ export function WorkerFeedPage({ onLocationUpdate }) {
       },
       () => {
         setPermissionDenied(true);
-        setLocationLabel('Location permission denied. Pick an area or view All Open Jobs.');
+        setLocationLabel('Location permission denied. Enter an area or view All Open Jobs.');
       },
       { enableHighAccuracy: true, timeout: 8000 }
     );
@@ -141,7 +140,7 @@ export function WorkerFeedPage({ onLocationUpdate }) {
         method: 'POST',
         body: { jobId },
       });
-      setToast('Applied! Track your application under the Applied tab.');
+      setToast('Application sent! You can track status under Applications.');
       const markApplied = (list) =>
         list.map((j) => (j._id === jobId ? { ...j, myApplicationStatus: 'applied' } : j));
       setNearbyJobs(markApplied);
@@ -154,153 +153,136 @@ export function WorkerFeedPage({ onLocationUpdate }) {
   };
 
   const switchToDemoHub = () => {
-    updateLocation(12.9716, 77.6412, 'Indiranagar, Bengaluru (Demo Hub)');
+    updateLocation(12.9716, 77.6412, 'Indiranagar, Bengaluru');
   };
 
   const displayedJobs = feedMode === 'nearby' ? nearbyJobs : allOpenJobs;
 
   return (
-    <div className="stack-md">
-      {/* Location & Radius Hero Card */}
-      <div className="hero-card stack-sm">
-        <div className="row-between">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div
-              style={{
-                width: 40,
-                height: 40,
-                borderRadius: 12,
-                background: 'rgba(255,255,255,0.18)',
-                display: 'grid',
-                placeItems: 'center',
-              }}
-            >
-              <MapPin size={20} color="#ffffff" />
-            </div>
-            <div>
-              <div style={{ fontWeight: 800, fontSize: '1.05rem' }}>Jobs Dashboard</div>
-              <div className="muted" style={{ fontSize: '0.82rem' }}>{locationLabel}</div>
-            </div>
-          </div>
+    <div className="stack-lg">
+      {/* Page Header & Segmented Switch */}
+      <div className="row-between" style={{ flexWrap: 'wrap' }}>
+        <div>
+          <h1 className="page-title">Find Work</h1>
+          <p className="muted" style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 2 }}>
+            <MapPin size={14} color="var(--brand)" /> {locationLabel}
+          </p>
+        </div>
 
-          <div className="row-wrap">
+        <div className="row-wrap">
+          <div className="segmented" role="tablist" aria-label="Job feed mode">
             <button
               type="button"
-              className="btn btn-sm"
-              style={{ background: 'rgba(255,255,255,0.2)', color: '#fff' }}
-              onClick={fetchJobs}
-              aria-label="Refresh jobs"
+              role="tab"
+              aria-selected={feedMode === 'nearby'}
+              className={`segmented-btn ${feedMode === 'nearby' ? 'active' : ''}`}
+              onClick={() => setFeedMode('nearby')}
             >
-              <RefreshCw size={15} />
+              <MapPin size={14} /> Nearby ({nearbyJobs.length})
             </button>
             <button
               type="button"
-              className="btn btn-sm"
-              style={{ background: 'rgba(255,255,255,0.2)', color: '#fff' }}
-              onClick={captureGps}
+              role="tab"
+              aria-selected={feedMode === 'all'}
+              className={`segmented-btn ${feedMode === 'all' ? 'active' : ''}`}
+              onClick={() => setFeedMode('all')}
             >
-              <Crosshair size={15} /> GPS
+              <Globe size={14} /> All Open ({allOpenJobs.length})
             </button>
           </div>
-        </div>
 
-        <div
-          style={{
-            background: 'rgba(255,255,255,0.12)',
-            borderRadius: 12,
-            padding: '10px 12px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 10,
-          }}
-        >
-          <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: '0.88rem' }}>
-            <SlidersHorizontal size={15} /> Nearby Radius: {radius} km ({nearbyJobs.length})
-          </span>
-          <input
-            type="range"
-            min={1}
-            max={10}
-            value={radius}
-            onChange={(e) => setRadius(Number(e.target.value))}
-            style={{ width: 145, accentColor: '#5eead4' }}
-            aria-label="Search radius in kilometers"
-          />
-        </div>
-
-        {/* Feed Mode Tabs: Nearby (within radius) vs All Open Jobs */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
           <button
             type="button"
-            className="btn btn-sm"
-            style={{
-              background: feedMode === 'nearby' ? '#ffffff' : 'rgba(255,255,255,0.16)',
-              color: feedMode === 'nearby' ? 'var(--primary-dark)' : '#ffffff',
-            }}
-            onClick={() => setFeedMode('nearby')}
+            className="btn btn-outline btn-sm"
+            onClick={fetchJobs}
+            aria-label="Refresh jobs"
           >
-            <MapPin size={15} /> Nearby ({nearbyJobs.length})
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm"
-            style={{
-              background: feedMode === 'all' ? '#ffffff' : 'rgba(255,255,255,0.16)',
-              color: feedMode === 'all' ? 'var(--primary-dark)' : '#ffffff',
-            }}
-            onClick={() => setFeedMode('all')}
-          >
-            <Globe size={15} /> All Open ({allOpenJobs.length})
+            <RefreshCw size={15} />
           </button>
         </div>
       </div>
 
-      {/* Area Search & Work Type Filters */}
-      <div className="card stack-sm">
+      {/* Location & Filter Toolbar */}
+      <div className="card stack-sm" style={{ padding: 16 }}>
         {permissionDenied && (
           <div className="alert alert-info">
-            Location permission denied. Enter your area below or switch to the &quot;All Open&quot; tab above.
+            Location permission was denied. Search your area below or switch to the &quot;All Open&quot; tab.
           </div>
         )}
 
-        <form onSubmit={handleManualAreaSearch} style={{ display: 'flex', gap: 8 }}>
-          <input
-            type="text"
-            className="input"
-            style={{ minHeight: 42 }}
-            placeholder="Search area (e.g. New Delhi, Indiranagar)"
-            value={manualQuery}
-            onChange={(e) => setManualQuery(e.target.value)}
-          />
-          <button type="submit" className="btn btn-primary btn-sm" style={{ minHeight: 42 }}>
-            <Search size={16} /> Go
-          </button>
-        </form>
-
-        <div className="row-wrap">
-          {AREA_PRESETS.map((preset) => (
-            <button
-              key={preset.label}
-              type="button"
-              className="chip"
-              style={{ minHeight: 32, padding: '4px 10px', fontSize: '0.78rem' }}
-              onClick={() => updateLocation(preset.lat, preset.lng, preset.label)}
-            >
-              {preset.label.split(',')[0]}
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: 12 }}>
+          <form
+            onSubmit={handleManualAreaSearch}
+            style={{ display: 'flex', gap: 8, flex: 1, minWidth: 240 }}
+          >
+            <div style={{ position: 'relative', flex: 1 }}>
+              <Search
+                size={15}
+                style={{
+                  position: 'absolute',
+                  left: 12,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  color: 'var(--ink-muted)',
+                }}
+              />
+              <input
+                type="text"
+                className="input"
+                style={{ paddingLeft: 36, minHeight: 40 }}
+                placeholder="Enter area (e.g. New Delhi, Indiranagar)"
+                value={manualQuery}
+                onChange={(e) => setManualQuery(e.target.value)}
+              />
+            </div>
+            <button type="submit" className="btn btn-outline btn-sm" style={{ minHeight: 40 }}>
+              Set Area
             </button>
-          ))}
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              style={{ minHeight: 40 }}
+              onClick={captureGps}
+              title="Use Current GPS"
+            >
+              <Crosshair size={15} />
+            </button>
+          </form>
+
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              background: 'var(--surface-subtle)',
+              padding: '6px 12px',
+              borderRadius: 10,
+              border: '1px solid var(--border)',
+            }}
+          >
+            <SlidersHorizontal size={14} color="var(--ink-secondary)" />
+            <span className="tabular" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+              Radius: {radius} km
+            </span>
+            <input
+              type="range"
+              min={1}
+              max={10}
+              value={radius}
+              onChange={(e) => setRadius(Number(e.target.value))}
+              style={{ width: 110, accentColor: 'var(--brand)' }}
+              aria-label="Search radius in kilometers"
+            />
+          </div>
         </div>
 
-        <div className="divider" />
-
-        <div className="row-wrap">
+        {/* Horizontal Filter Rail */}
+        <div className="filter-scroll">
           {['All', ...WORK_TYPES].map((wt) => (
             <button
               key={wt}
               type="button"
               className={`chip ${typeFilter === wt ? 'active' : ''}`}
-              style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.82rem' }}
               onClick={() => setTypeFilter(wt)}
             >
               {wt}
@@ -312,121 +294,156 @@ export function WorkerFeedPage({ onLocationUpdate }) {
       {toast && <div className="alert alert-success">{toast}</div>}
       {error && <div className="alert alert-error">{error}</div>}
 
-      {/* Job Cards */}
+      {/* Job Feed Grid */}
       {feedMode === 'nearby' && !coords ? (
-        <div className="card stack-md" style={{ textAlign: 'center', padding: 28, alignItems: 'center' }}>
+        <div className="card stack-md" style={{ textAlign: 'center', padding: 36, alignItems: 'center' }}>
           <p className="muted">Waiting for GPS or manual area selection...</p>
           <div className="row-wrap" style={{ justifyContent: 'center' }}>
-            <button type="button" className="btn btn-primary" onClick={switchToDemoHub}>
-              <Sparkles size={17} /> Indiranagar Hub
-            </button>
-            <button type="button" className="btn btn-outline" onClick={() => setFeedMode('all')}>
-              <Globe size={17} /> View All Open ({allOpenJobs.length})
+            {AREA_PRESETS.slice(0, 2).map((p) => (
+              <button
+                key={p.label}
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => updateLocation(p.lat, p.lng, p.label)}
+              >
+                {p.label}
+              </button>
+            ))}
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setFeedMode('all')}>
+              View All Open ({allOpenJobs.length})
             </button>
           </div>
         </div>
       ) : loading ? (
-        <div className="card" style={{ textAlign: 'center', padding: 28 }}>
-          <p className="muted">Loading open jobs...</p>
+        <div className="card" style={{ textAlign: 'center', padding: 36 }}>
+          <p className="muted">Loading jobs...</p>
         </div>
       ) : displayedJobs.length === 0 ? (
-        <div className="card stack-md" style={{ textAlign: 'center', padding: 28, alignItems: 'center' }}>
-          <h3>
+        <div className="card stack-md" style={{ textAlign: 'center', padding: 36, alignItems: 'center' }}>
+          <h2 className="section-title">
             {feedMode === 'nearby'
-              ? `No open jobs within ${radius} km of this location`
-              : 'No open jobs available right now'}
-          </h3>
+              ? `No open jobs within ${radius} km`
+              : 'No open jobs found'}
+          </h2>
           {feedMode === 'nearby' && allOpenJobs.length > 0 ? (
             <>
               <p className="muted">
-                There are <strong>{allOpenJobs.length} open jobs</strong> in other areas. View them all or increase your radius.
+                {allOpenJobs.length} open job{allOpenJobs.length === 1 ? '' : 's'} available in other areas.
               </p>
               <button
                 type="button"
                 className="btn btn-primary"
                 onClick={() => setFeedMode('all')}
               >
-                <Globe size={17} /> Show All {allOpenJobs.length} Open Jobs
+                <Globe size={16} /> Show All Open Jobs ({allOpenJobs.length})
               </button>
             </>
           ) : (
-            <button type="button" className="btn btn-primary" onClick={switchToDemoHub}>
-              <Sparkles size={17} /> Switch to Indiranagar Demo Hub
+            <button type="button" className="btn btn-outline" onClick={switchToDemoHub}>
+              Try Indiranagar, Bengaluru
             </button>
           )}
         </div>
       ) : (
-        <div className="stack-md">
-          {displayedJobs.map((job) => (
-            <div key={job._id} className="card job-card stack-sm">
-              <div className="row-between">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <div className="work-icon-box">
-                    <Briefcase size={20} />
+        <div className="grid-2">
+          {displayedJobs.map((job) => {
+            const recruiterInitial = (job.recruiter?.name || 'R')[0]?.toUpperCase();
+            return (
+              <article key={job._id} className="card card-interactive stack-sm" style={{ justifyContent: 'space-between' }}>
+                <div className="stack-sm">
+                  <div className="row-between" style={{ alignItems: 'flex-start' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
+                      <div className="work-icon-box">
+                        <Briefcase size={19} />
+                      </div>
+                      <div>
+                        <h2 style={{ fontSize: '1.05rem', fontWeight: 700, lineHeight: 1.25 }}>
+                          {job.typeOfWork}
+                        </h2>
+                        {job.distanceKm !== null && job.distanceKm !== undefined ? (
+                          <span className="caption tabular">
+                            {job.distanceKm} km away
+                          </span>
+                        ) : (
+                          <span className="caption">Open position</span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div style={{ textAlign: 'right' }}>
+                      <div className="wage-display">
+                        ₹{job.wageAmount}
+                      </div>
+                      <div className="wage-unit">
+                        {job.wageUnit === 'per_hour'
+                          ? 'per hour'
+                          : job.wageUnit === 'per_job'
+                          ? 'per job'
+                          : 'per day'}
+                      </div>
+                    </div>
                   </div>
-                  <div>
-                    <h2 style={{ fontSize: '1.12rem', fontWeight: 800, lineHeight: 1.2 }}>
-                      {job.typeOfWork}
-                    </h2>
-                    {job.distanceKm !== null && job.distanceKm !== undefined ? (
-                      <span className="badge badge-primary" style={{ marginTop: 3 }}>
-                        {job.distanceKm} km away
+
+                  {job.description && (
+                    <p className="muted" style={{ fontSize: '0.86rem' }}>
+                      {job.description}
+                    </p>
+                  )}
+
+                  <div className="stack-xs" style={{ fontSize: '0.83rem', color: 'var(--ink-secondary)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <MapPin size={14} color="var(--ink-muted)" />
+                      <span>{job.address}</span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <Clock size={14} color="var(--ink-muted)" />
+                      <span>
+                        {job.timing} • {formatDate(job.jobDate)} • {job.duration}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="stack-sm">
+                  <div className="divider" />
+                  <div className="row-between">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                      <span
+                        className="user-avatar-sm"
+                        style={{ background: 'var(--surface-subtle)', color: 'var(--ink)', border: '1px solid var(--border)' }}
+                      >
+                        {recruiterInitial}
+                      </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <span style={{ fontWeight: 600, fontSize: '0.85rem' }}>
+                          {job.recruiter?.name || 'Recruiter'}
+                        </span>
+                        <RatingBadge
+                          averageRating={job.recruiter?.averageRating}
+                          ratingCount={job.recruiter?.ratingCount}
+                        />
+                      </div>
+                    </div>
+
+                    {job.myApplicationStatus ? (
+                      <span className="badge badge-success">
+                        <CheckCircle2 size={13} /> {job.myApplicationStatus}
                       </span>
                     ) : (
-                      <span className="badge badge-neutral" style={{ marginTop: 3 }}>
-                        Open Job
-                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={applyingId === job._id}
+                        onClick={() => handleApply(job._id)}
+                      >
+                        {applyingId === job._id ? 'Applying...' : 'Apply'}
+                      </button>
                     )}
                   </div>
                 </div>
-
-                <div className="wage-pill">{formatWage(job.wageAmount, job.wageUnit)}</div>
-              </div>
-
-              {job.description && (
-                <p style={{ fontSize: '0.92rem', color: 'var(--text)' }}>{job.description}</p>
-              )}
-
-              <div className="stack-sm" style={{ fontSize: '0.86rem', color: 'var(--text-muted)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <MapPin size={15} color="var(--primary)" /> {job.address}
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <Clock size={15} color="var(--primary)" /> {job.timing} • {formatDate(job.jobDate)} •{' '}
-                  {job.duration}
-                </div>
-              </div>
-
-              <div className="divider" />
-
-              <div className="row-between">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span style={{ fontWeight: 700, fontSize: '0.9rem' }}>
-                    {job.recruiter?.name || 'Recruiter'}
-                  </span>
-                  <RatingBadge
-                    averageRating={job.recruiter?.averageRating}
-                    ratingCount={job.recruiter?.ratingCount}
-                  />
-                </div>
-
-                {job.myApplicationStatus ? (
-                  <span className="badge badge-success" style={{ padding: '6px 12px' }}>
-                    <CheckCircle2 size={14} /> {job.myApplicationStatus}
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    disabled={applyingId === job._id}
-                    onClick={() => handleApply(job._id)}
-                  >
-                    {applyingId === job._id ? 'Applying...' : 'Apply in 1 Tap'}
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
+              </article>
+            );
+          })}
         </div>
       )}
     </div>

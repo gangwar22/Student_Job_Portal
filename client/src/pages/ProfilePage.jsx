@@ -1,9 +1,37 @@
 import { useEffect, useState } from 'react';
-import { LogOut, Phone, Star } from 'lucide-react';
+import { CheckCircle2, Edit3, LogOut, Phone, Save, Star, X } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { RatingBadge } from '../components/RatingBadge';
 import { useAuth } from '../context/AuthContext';
-import { formatDate } from '../utils/locations';
+import { WORK_TYPES, formatDate } from '../utils/locations';
+
+const SKILL_OPTIONS = [
+  ...WORK_TYPES,
+  'Data Entry',
+  'Computer Operator',
+  'Shop Assistant',
+  'Tutoring',
+  'Part-time',
+];
+
+const EXPERIENCE_OPTIONS = [
+  'Fresher',
+  'Less than 1 year',
+  '1-2 years',
+  '3-5 years',
+  '5+ years',
+];
+
+const AVAILABILITY_OPTIONS = [
+  'Full-time',
+  'Part-time',
+  'Morning Shift',
+  'Evening Shift',
+  'Night Shift',
+  'Weekends Only',
+];
+
+const LANGUAGE_OPTIONS = ['Hindi', 'English', 'Kannada', 'Tamil', 'Telugu', 'Bengali', 'Marathi', 'Punjabi'];
 
 export function ProfilePage() {
   const { user, logout, refreshUser } = useAuth();
@@ -11,6 +39,29 @@ export function ProfilePage() {
   const [ratings, setRatings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [saveMsg, setSaveMsg] = useState('');
+
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState('');
+  const [skills, setSkills] = useState([]);
+  const [customSkill, setCustomSkill] = useState('');
+  const [experience, setExperience] = useState('');
+  const [preferredArea, setPreferredArea] = useState('');
+  const [availability, setAvailability] = useState('');
+  const [languages, setLanguages] = useState([]);
+  const [bio, setBio] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    setName(user.name || '');
+    setSkills(user.skills || []);
+    setExperience(user.experience || '');
+    setPreferredArea(user.preferredArea || '');
+    setAvailability(user.availability || '');
+    setLanguages(user.languages || []);
+    setBio(user.bio || '');
+  }, [user]);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -26,6 +77,39 @@ export function ProfilePage() {
 
   if (!user) return null;
 
+  const toggleItem = (list, setList, value) => {
+    setList(list.includes(value) ? list.filter((i) => i !== value) : [...list, value]);
+  };
+
+  const handleAddCustomSkill = () => {
+    const clean = customSkill.trim();
+    if (!clean) return;
+    if (!skills.includes(clean)) {
+      setSkills([...skills, clean]);
+    }
+    setCustomSkill('');
+  };
+
+  const handleSaveProfile = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    setError('');
+    setSaveMsg('');
+    try {
+      await apiRequest('/auth/profile', {
+        method: 'PUT',
+        body: { name, skills, experience, preferredArea, availability, languages, bio },
+      });
+      await refreshUser();
+      setEditing(false);
+      setSaveMsg('Profile updated successfully.');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const initials = (user.name || 'U')
     .split(' ')
     .slice(0, 2)
@@ -34,110 +118,339 @@ export function ProfilePage() {
 
   const avg = profile?.averageRating ?? user.averageRating;
   const count = profile?.ratingCount ?? user.ratingCount;
+  const completion = user.profileCompletion ?? 20;
 
   return (
-    <div className="stack-md">
-      <div className="hero-card stack-md">
-        <div className="row-between">
+    <div className="stack-lg">
+      <div className="row-between">
+        <div>
+          <h1 className="page-title">Profile & Trust Ratings</h1>
+          <p className="muted">Keep your skills and availability updated so recruiters hire faster.</p>
+        </div>
+      </div>
+
+      {saveMsg && (
+        <div className="alert alert-success">
+          <CheckCircle2 size={17} /> {saveMsg}
+        </div>
+      )}
+      {error && <div className="alert alert-error">{error}</div>}
+
+      <div className="grid-profile">
+        {/* Left Sidebar: Identity & Trust Score */}
+        <aside className="card stack-md">
           <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
             <div
               style={{
                 width: 56,
                 height: 56,
                 borderRadius: '50%',
-                background: 'rgba(255,255,255,0.2)',
-                border: '2px solid rgba(255,255,255,0.4)',
-                color: '#ffffff',
+                background: 'var(--brand)',
+                color: '#fff',
                 display: 'grid',
                 placeItems: 'center',
-                fontSize: '1.25rem',
-                fontWeight: 800,
+                fontSize: '1.2rem',
+                fontWeight: 700,
+                flexShrink: 0,
               }}
             >
               {initials}
             </div>
             <div>
-              <h2 style={{ fontSize: '1.25rem', fontWeight: 800 }}>{user.name}</h2>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
-                <span
-                  className="badge"
-                  style={{ background: 'rgba(255,255,255,0.2)', color: '#fff' }}
-                >
-                  {user.role}
+              <h2 className="section-title">{user.name}</h2>
+              <div className="row-wrap" style={{ marginTop: 4 }}>
+                <span className="badge badge-neutral">
+                  {user.role === 'worker' ? 'Worker / Student' : user.role}
                 </span>
-                <span
-                  className="muted"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '0.84rem' }}
-                >
-                  <Phone size={13} /> +91 {user.phone}
+                <span className="caption tabular" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <Phone size={12} /> +91 {user.phone}
                 </span>
               </div>
             </div>
           </div>
 
-          <button
-            type="button"
-            className="btn btn-sm"
-            style={{ background: 'rgba(255,255,255,0.18)', color: '#fff' }}
-            onClick={logout}
-          >
-            <LogOut size={15} /> Logout
+          <div className="divider" />
+
+          <div className="surface-subtle row-between">
+            <div>
+              <div className="caption">Trust Score</div>
+              <div className="tabular" style={{ fontSize: '1.25rem', fontWeight: 700 }}>
+                {count === 0 ? 'New' : `${Number(avg).toFixed(1)} / 5.0`}
+              </div>
+            </div>
+            <RatingBadge averageRating={avg} ratingCount={count} />
+          </div>
+
+          <div className="stack-xs">
+            <div className="row-between">
+              <span className="caption" style={{ fontWeight: 600 }}>Profile completeness</span>
+              <span className="caption tabular" style={{ fontWeight: 700, color: 'var(--brand)' }}>
+                {completion}%
+              </span>
+            </div>
+            <div
+              style={{
+                height: 6,
+                width: '100%',
+                background: 'var(--surface-subtle)',
+                borderRadius: 999,
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  height: '100%',
+                  width: `${completion}%`,
+                  background: 'var(--brand)',
+                  transition: 'width 0.3s ease',
+                }}
+              />
+            </div>
+          </div>
+
+          <button type="button" className="btn btn-outline btn-full btn-sm" onClick={logout}>
+            <LogOut size={15} /> Sign Out
           </button>
-        </div>
+        </aside>
 
-        <div
-          style={{
-            background: 'rgba(255,255,255,0.13)',
-            borderRadius: 12,
-            padding: '12px 14px',
-          }}
-          className="row-between"
-        >
-          <div>
-            <div className="muted" style={{ fontSize: '0.78rem' }}>
-              Trust Rating History
-            </div>
-            <div style={{ fontSize: '1.25rem', fontWeight: 800 }}>
-              {count === 0 ? 'New (No ratings yet)' : `${Number(avg).toFixed(1)} / 5.0`}
-            </div>
-          </div>
-          <RatingBadge averageRating={avg} ratingCount={count} />
-        </div>
-      </div>
-
-      {error && <div className="alert alert-error">{error}</div>}
-
-      <div className="stack-sm">
-        <h3 style={{ fontSize: '1.05rem', fontWeight: 800 }}>
-          Ratings Received ({ratings.length})
-        </h3>
-
-        {loading ? (
-          <div className="card" style={{ textAlign: 'center', padding: 20 }}>
-            <p className="muted">Loading ratings...</p>
-          </div>
-        ) : ratings.length === 0 ? (
-          <div className="card" style={{ textAlign: 'center', padding: 24 }}>
-            <p className="muted">
-              No ratings yet. Ratings appear here after you complete a job.
-            </p>
-          </div>
-        ) : (
-          ratings.map((r) => (
-            <div key={r._id} className="card stack-sm">
-              <div className="row-between">
-                <strong>{r.fromUser?.name || 'User'}</strong>
-                <span className="badge badge-warning">
-                  <Star size={13} fill="#b45309" stroke="#b45309" /> {r.stars} / 5
-                </span>
+        {/* Right Content: Profile Builder + Ratings */}
+        <div className="stack-md">
+          <div className="card stack-md">
+            <div className="row-between">
+              <div>
+                <h3 className="section-title">
+                  {user.role === 'worker' ? 'Work Profile' : 'Recruiter Details'}
+                </h3>
+                <p className="caption">Visible to employers when you apply (no resume needed)</p>
               </div>
-              <div className="muted" style={{ fontSize: '0.82rem' }}>
-                {r.job?.typeOfWork} • {r.job?.address} • {formatDate(r.createdAt)}
-              </div>
-              {r.comment && <p style={{ fontSize: '0.94rem' }}>&ldquo;{r.comment}&rdquo;</p>}
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => setEditing((v) => !v)}
+              >
+                {editing ? (
+                  <>
+                    <X size={14} /> Cancel
+                  </>
+                ) : (
+                  <>
+                    <Edit3 size={14} /> Edit Profile
+                  </>
+                )}
+              </button>
             </div>
-          ))
-        )}
+
+            {!editing ? (
+              <div className="stack-md">
+                <div className="stack-xs">
+                  <span className="caption" style={{ fontWeight: 600 }}>Skills</span>
+                  {user.skills?.length > 0 ? (
+                    <div className="row-wrap">
+                      {user.skills.map((s) => (
+                        <span key={s} className="badge badge-primary">
+                          {s}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="muted">Not added yet — click Edit Profile to add skills.</span>
+                  )}
+                </div>
+
+                <div className="grid-2" style={{ gap: 12 }}>
+                  <div className="surface-subtle stack-xs">
+                    <span className="caption">Experience</span>
+                    <strong style={{ fontSize: '0.9rem' }}>{user.experience || 'Not set'}</strong>
+                  </div>
+                  <div className="surface-subtle stack-xs">
+                    <span className="caption">Availability</span>
+                    <strong style={{ fontSize: '0.9rem' }}>{user.availability || 'Not set'}</strong>
+                  </div>
+                  <div className="surface-subtle stack-xs">
+                    <span className="caption">Preferred Area</span>
+                    <strong style={{ fontSize: '0.9rem' }}>{user.preferredArea || 'Not set'}</strong>
+                  </div>
+                  <div className="surface-subtle stack-xs">
+                    <span className="caption">Languages</span>
+                    <strong style={{ fontSize: '0.9rem' }}>
+                      {user.languages?.length > 0 ? user.languages.join(', ') : 'Not set'}
+                    </strong>
+                  </div>
+                </div>
+
+                <div className="stack-xs">
+                  <span className="caption" style={{ fontWeight: 600 }}>About Me</span>
+                  <p className="muted">{user.bio || 'Add a short note about your work reliability.'}</p>
+                </div>
+              </div>
+            ) : (
+              <form className="stack-md" onSubmit={handleSaveProfile}>
+                <div className="input-group">
+                  <label className="input-label" htmlFor="profile-name">
+                    Full Name
+                  </label>
+                  <input
+                    id="profile-name"
+                    type="text"
+                    className="input"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <div className="input-group">
+                  <span className="input-label">Skills & Work Types</span>
+                  <div className="row-wrap">
+                    {SKILL_OPTIONS.map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        className={`chip ${skills.includes(s) ? 'active' : ''}`}
+                        onClick={() => toggleItem(skills, setSkills, s)}
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+                    <input
+                      type="text"
+                      className="input"
+                      style={{ minHeight: 40 }}
+                      placeholder="Add custom skill (e.g. Carpenter)"
+                      value={customSkill}
+                      onChange={(e) => setCustomSkill(e.target.value)}
+                    />
+                    <button type="button" className="btn btn-outline btn-sm" onClick={handleAddCustomSkill}>
+                      Add
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid-2" style={{ gap: 12 }}>
+                  <div className="input-group">
+                    <label className="input-label" htmlFor="profile-exp">
+                      Experience
+                    </label>
+                    <select
+                      id="profile-exp"
+                      className="select"
+                      value={experience}
+                      onChange={(e) => setExperience(e.target.value)}
+                    >
+                      <option value="">Select experience</option>
+                      {EXPERIENCE_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="input-group">
+                    <label className="input-label" htmlFor="profile-avail">
+                      Availability
+                    </label>
+                    <select
+                      id="profile-avail"
+                      className="select"
+                      value={availability}
+                      onChange={(e) => setAvailability(e.target.value)}
+                    >
+                      <option value="">Select shift</option>
+                      {AVAILABILITY_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="input-group">
+                  <label className="input-label" htmlFor="profile-area">
+                    Preferred Work Area / City
+                  </label>
+                  <input
+                    id="profile-area"
+                    type="text"
+                    className="input"
+                    placeholder="e.g. Connaught Place, New Delhi"
+                    value={preferredArea}
+                    onChange={(e) => setPreferredArea(e.target.value)}
+                  />
+                </div>
+
+                <div className="input-group">
+                  <span className="input-label">Languages Spoken</span>
+                  <div className="row-wrap">
+                    {LANGUAGE_OPTIONS.map((lang) => (
+                      <button
+                        key={lang}
+                        type="button"
+                        className={`chip ${languages.includes(lang) ? 'active' : ''}`}
+                        onClick={() => toggleItem(languages, setLanguages, lang)}
+                      >
+                        {lang}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="input-group">
+                  <label className="input-label" htmlFor="profile-bio">
+                    Short Bio
+                  </label>
+                  <textarea
+                    id="profile-bio"
+                    className="textarea"
+                    maxLength={300}
+                    placeholder="e.g. Final year student looking for evening shifts."
+                    value={bio}
+                    onChange={(e) => setBio(e.target.value)}
+                  />
+                </div>
+
+                <button type="submit" className="btn btn-primary btn-full" disabled={saving}>
+                  <Save size={16} />
+                  {saving ? 'Saving...' : 'Save Profile'}
+                </button>
+              </form>
+            )}
+          </div>
+
+          {/* Ratings Received */}
+          <div className="card stack-md">
+            <div className="row-between">
+              <h3 className="section-title">Ratings Received</h3>
+              <span className="badge badge-neutral tabular">{ratings.length}</span>
+            </div>
+
+            {loading ? (
+              <p className="muted">Loading ratings...</p>
+            ) : ratings.length === 0 ? (
+              <p className="muted">No ratings yet. Ratings appear after completing jobs.</p>
+            ) : (
+              <div className="stack-sm">
+                {ratings.map((r) => (
+                  <div key={r._id} className="surface-subtle stack-xs">
+                    <div className="row-between">
+                      <strong style={{ fontSize: '0.92rem' }}>{r.fromUser?.name || 'User'}</strong>
+                      <span className="badge badge-warning tabular">
+                        <Star size={12} fill="#b45309" stroke="#b45309" /> {r.stars} / 5
+                      </span>
+                    </div>
+                    <div className="caption">
+                      {r.job?.typeOfWork} • {r.job?.address} • {formatDate(r.createdAt)}
+                    </div>
+                    {r.comment && <p style={{ fontSize: '0.88rem' }}>&ldquo;{r.comment}&rdquo;</p>}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

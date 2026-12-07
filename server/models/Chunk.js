@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 
-export const CHUNK_SOURCE_TYPES = ['job', 'application', 'rating'];
+export const CHUNK_SOURCE_TYPES = ['job', 'application', 'rating', 'profile'];
 
 const chunkSchema = new mongoose.Schema(
   {

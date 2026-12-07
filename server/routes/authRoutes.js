@@ -7,15 +7,34 @@ import {
   verifySignupToken,
 } from '../middleware/auth.js';
 import { isValidIndianPhone, sendOtp, verifyOtp } from '../services/otpService.js';
+import { indexProfileChunk } from '../services/ragService.js';
 
 const router = express.Router();
 
-function serializeUser(user) {
+function computeProfileCompletion(user) {
+  let score = 20; // name + phone + role
+  if (user.skills?.length > 0) score += 20;
+  if (user.experience) score += 15;
+  if (user.preferredArea) score += 15;
+  if (user.availability) score += 10;
+  if (user.languages?.length > 0) score += 10;
+  if (user.bio) score += 10;
+  return Math.min(100, score);
+}
+
+export function serializeUser(user) {
   return {
     id: user._id.toString(),
     phone: user.phone,
     name: user.name,
     role: user.role,
+    skills: user.skills || [],
+    experience: user.experience || '',
+    preferredArea: user.preferredArea || '',
+    availability: user.availability || '',
+    languages: user.languages || [],
+    bio: user.bio || '',
+    profileCompletion: computeProfileCompletion(user),
     averageRating: user.averageRating,
     ratingCount: user.ratingCount,
   };
@@ -153,6 +172,64 @@ router.get('/me', authenticate, async (req, res, next) => {
     if (!user) {
       return res.status(404).json({ error: 'User not found.' });
     }
+    res.json({ user: serializeUser(user) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * PUT /api/auth/profile
+ * Update the logged-in user's profile (skills, experience, preferred area, availability, languages, bio).
+ */
+router.put('/profile', authenticate, async (req, res, next) => {
+  try {
+    const user = await User.findById(req.user.userId);
+    if (!user) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+
+    if (req.body.name !== undefined) {
+      const cleanName = String(req.body.name).trim();
+      if (cleanName.length < 2 || cleanName.length > 80) {
+        return res.status(400).json({ error: 'Name must be between 2 and 80 characters.' });
+      }
+      user.name = cleanName;
+    }
+
+    if (Array.isArray(req.body.skills)) {
+      user.skills = req.body.skills
+        .map((s) => String(s).trim())
+        .filter(Boolean)
+        .slice(0, 15);
+    }
+    if (req.body.experience !== undefined) {
+      user.experience = String(req.body.experience).trim().slice(0, 60);
+    }
+    if (req.body.preferredArea !== undefined) {
+      user.preferredArea = String(req.body.preferredArea).trim().slice(0, 120);
+    }
+    if (req.body.availability !== undefined) {
+      user.availability = String(req.body.availability).trim().slice(0, 60);
+    }
+    if (Array.isArray(req.body.languages)) {
+      user.languages = req.body.languages
+        .map((l) => String(l).trim())
+        .filter(Boolean)
+        .slice(0, 10);
+    }
+    if (req.body.bio !== undefined) {
+      user.bio = String(req.body.bio).trim().slice(0, 300);
+    }
+
+    await user.save();
+
+    try {
+      await indexProfileChunk(user._id);
+    } catch (ragErr) {
+      console.warn('[RAG] Profile chunk indexing skipped:', ragErr.message);
+    }
+
     res.json({ user: serializeUser(user) });
   } catch (err) {
     next(err);

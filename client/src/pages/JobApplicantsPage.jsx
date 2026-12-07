@@ -51,24 +51,29 @@ export function JobApplicantsPage() {
   };
 
   return (
-    <div className="stack-md">
-      <div className="row-between">
-        <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('/recruiter')}>
-          <ArrowLeft size={16} /> My Jobs
-        </button>
+    <div className="page-container-narrow stack-lg" style={{ margin: '0 auto' }}>
+      <div className="row-between" style={{ flexWrap: 'wrap' }}>
         <div className="row-wrap">
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('/recruiter')}>
+            <ArrowLeft size={15} /> My Jobs
+          </button>
+          <div>
+            <h1 className="page-title">{job ? `${job.typeOfWork} — Applicants` : 'Applicants'}</h1>
+            {job && <p className="caption">{job.address}</p>}
+          </div>
+        </div>
+
+        <div className="segmented">
           <button
             type="button"
-            className={`chip ${sortBy === 'rating' ? 'active' : ''}`}
-            style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.8rem' }}
+            className={`segmented-btn ${sortBy === 'rating' ? 'active' : ''}`}
             onClick={() => setSortBy('rating')}
           >
             Highest Rating
           </button>
           <button
             type="button"
-            className={`chip ${sortBy === 'newest' ? 'active' : ''}`}
-            style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.8rem' }}
+            className={`segmented-btn ${sortBy === 'newest' ? 'active' : ''}`}
             onClick={() => setSortBy('newest')}
           >
             Newest
@@ -76,105 +81,130 @@ export function JobApplicantsPage() {
         </div>
       </div>
 
-      {job && (
-        <div className="card stack-sm">
-          <div className="row-between">
-            <h2 style={{ fontSize: '1.15rem', fontWeight: 800 }}>{job.typeOfWork} — Applicants</h2>
-            <span className="badge badge-primary">{job.status.replace('_', ' ')}</span>
-          </div>
-          <div className="muted">{job.address}</div>
-        </div>
-      )}
-
       {error && <div className="alert alert-error">{error}</div>}
 
       {loading ? (
-        <div className="card" style={{ textAlign: 'center', padding: 24 }}>
+        <div className="card" style={{ textAlign: 'center', padding: 36 }}>
           <p className="muted">Loading applicants...</p>
         </div>
       ) : applicants.length === 0 ? (
-        <div className="card" style={{ textAlign: 'center', padding: 28 }}>
-          <h3>No applicants yet</h3>
+        <div className="card stack-xs" style={{ textAlign: 'center', padding: 40 }}>
+          <h2 className="section-title">No applicants yet</h2>
           <p className="muted">Workers nearby will see your job automatically.</p>
         </div>
       ) : (
-        applicants.map((app) => {
-          const worker = app.worker || {};
-          const canDecide = job && ['open', 'in_progress'].includes(job.status);
+        <div className="stack-md">
+          {applicants.map((app) => {
+            const worker = app.worker || {};
+            const canDecide = job && ['open', 'in_progress'].includes(job.status);
 
-          return (
-            <div key={app._id} className="card stack-sm">
-              <div className="row-between">
-                <div>
-                  <div style={{ fontWeight: 800, fontSize: '1.05rem' }}>{worker.name}</div>
-                  <div className="muted">+91 {worker.phone}</div>
+            return (
+              <article key={app._id} className="card stack-sm">
+                <div className="row-between" style={{ flexWrap: 'wrap' }}>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '1.05rem' }}>{worker.name}</div>
+                    <div className="caption tabular">+91 {worker.phone}</div>
+                  </div>
+                  <div className="row-wrap">
+                    <RatingBadge
+                      averageRating={worker.averageRating}
+                      ratingCount={worker.ratingCount}
+                    />
+                    <span className="badge badge-neutral">{app.status}</span>
+                  </div>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <RatingBadge
-                    averageRating={worker.averageRating}
-                    ratingCount={worker.ratingCount}
-                  />
-                  <span className="badge badge-neutral">{app.status}</span>
-                </div>
-              </div>
 
-              {canDecide && app.status !== 'hired' && app.status !== 'completed' && (
-                <div className="row-wrap" style={{ marginTop: 4 }}>
-                  {app.status !== 'shortlisted' && (
+                {(worker.skills?.length > 0 ||
+                  worker.experience ||
+                  worker.preferredArea ||
+                  worker.availability ||
+                  worker.bio) && (
+                  <div className="surface-subtle stack-xs">
+                    {worker.skills?.length > 0 && (
+                      <div className="row-wrap">
+                        {worker.skills.map((s) => (
+                          <span key={s} className="badge badge-primary">
+                            {s}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <div className="caption">
+                      {[
+                        worker.experience ? `Exp: ${worker.experience}` : null,
+                        worker.availability || null,
+                        worker.preferredArea ? `Area: ${worker.preferredArea}` : null,
+                        worker.languages?.length ? `Speaks: ${worker.languages.join(', ')}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' • ')}
+                    </div>
+                    {worker.bio && (
+                      <p style={{ fontSize: '0.86rem', color: 'var(--ink)' }}>
+                        &ldquo;{worker.bio}&rdquo;
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {canDecide && app.status !== 'hired' && app.status !== 'completed' && (
+                  <div className="row-wrap" style={{ paddingTop: 4 }}>
+                    {app.status !== 'shortlisted' && (
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        disabled={busyId === app._id}
+                        onClick={() => handleStatusChange(app._id, 'shortlisted')}
+                      >
+                        <Check size={14} /> Shortlist
+                      </button>
+                    )}
                     <button
                       type="button"
-                      className="btn btn-outline btn-sm"
+                      className="btn btn-primary btn-sm"
                       disabled={busyId === app._id}
-                      onClick={() => handleStatusChange(app._id, 'shortlisted')}
+                      onClick={() => handleStatusChange(app._id, 'hired')}
                     >
-                      <Check size={15} /> Shortlist
+                      <UserCheck size={14} /> Hire
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    disabled={busyId === app._id}
-                    onClick={() => handleStatusChange(app._id, 'hired')}
-                  >
-                    <UserCheck size={15} /> Hire
-                  </button>
-                  {app.status !== 'rejected' && (
-                    <button
-                      type="button"
-                      className="btn btn-danger btn-sm"
-                      disabled={busyId === app._id}
-                      onClick={() => handleStatusChange(app._id, 'rejected')}
-                    >
-                      <X size={15} /> Reject
-                    </button>
-                  )}
-                </div>
-              )}
+                    {app.status !== 'rejected' && (
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        disabled={busyId === app._id}
+                        onClick={() => handleStatusChange(app._id, 'rejected')}
+                      >
+                        <X size={14} /> Reject
+                      </button>
+                    )}
+                  </div>
+                )}
 
-              {job?.status === 'completed' && app.status === 'completed' && (
-                <div className="row-between" style={{ marginTop: 4 }}>
-                  <span className="badge badge-success">Completed Job</span>
-                  {!app.hasRatedWorker ? (
-                    <button
-                      type="button"
-                      className="btn btn-accent btn-sm"
-                      onClick={() =>
-                        setRatingTarget({
-                          jobId: job._id,
-                          name: worker.name,
-                        })
-                      }
-                    >
-                      <Star size={15} /> Rate Worker
-                    </button>
-                  ) : (
-                    <span className="badge badge-success">Rated</span>
-                  )}
-                </div>
-              )}
-            </div>
-          );
-        })
+                {job?.status === 'completed' && app.status === 'completed' && (
+                  <div className="row-between" style={{ paddingTop: 4 }}>
+                    <span className="badge badge-success">Job Completed</span>
+                    {!app.hasRatedWorker ? (
+                      <button
+                        type="button"
+                        className="btn btn-accent btn-sm"
+                        onClick={() =>
+                          setRatingTarget({
+                            jobId: job._id,
+                            name: worker.name,
+                          })
+                        }
+                      >
+                        <Star size={14} /> Rate Worker
+                      </button>
+                    ) : (
+                      <span className="badge badge-success">Rated</span>
+                    )}
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
       )}
 
       {ratingTarget && (

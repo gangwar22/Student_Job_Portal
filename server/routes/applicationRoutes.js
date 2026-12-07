@@ -105,7 +105,10 @@ router.get('/job/:jobId', authenticate, requireRole('recruiter'), async (req, re
     }
 
     const applications = await Application.find({ job: jobId })
-      .populate('worker', 'name phone averageRating ratingCount')
+      .populate(
+        'worker',
+        'name phone averageRating ratingCount skills experience preferredArea availability languages bio'
+      )
       .lean();
 
     const myRatings = await Rating.find({

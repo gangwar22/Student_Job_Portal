@@ -36,7 +36,6 @@ export function PostJobPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  // Auto-detect recruiter's current GPS for new jobs so nearby workers match accurately
   useEffect(() => {
     if (isEditing || !navigator.geolocation) return;
     navigator.geolocation.getCurrentPosition(
@@ -44,10 +43,10 @@ export function PostJobPage() {
         setLat(Number(pos.coords.latitude.toFixed(5)));
         setLng(Number(pos.coords.longitude.toFixed(5)));
         setPinTouched(true);
-        setGpsStatus('Location pinned to your current GPS.');
+        setGpsStatus('Pinned to your current GPS location.');
       },
       () => {
-        setGpsStatus('Tip: Search your area below or tap "Find on Map" so workers nearby find this job.');
+        setGpsStatus('Enter your address and click "Pin Address" so nearby workers see this job.');
       },
       { enableHighAccuracy: true, timeout: 7000 }
     );
@@ -119,7 +118,6 @@ export function PostJobPage() {
       let submitLat = lat;
       let submitLng = lng;
 
-      // If recruiter didn't touch GPS/map pin, resolve typed address automatically
       if (!pinTouched && address.trim()) {
         try {
           const matches = await searchAreaCoordinates(address.trim());
@@ -128,7 +126,7 @@ export function PostJobPage() {
             submitLng = Number(matches[0].lng.toFixed(5));
           }
         } catch {
-          // Keep current coordinates if geocoding unavailable
+          // Keep fallback coordinates
         }
       }
 
@@ -159,96 +157,181 @@ export function PostJobPage() {
 
   if (loading) {
     return (
-      <div className="card" style={{ textAlign: 'center', padding: 24 }}>
+      <div className="card" style={{ textAlign: 'center', padding: 36 }}>
         <p className="muted">Loading job details...</p>
       </div>
     );
   }
 
   return (
-    <div className="stack-md">
+    <div className="page-container-narrow stack-lg" style={{ margin: '0 auto' }}>
       <div className="row-between">
+        <div>
+          <h1 className="page-title">{isEditing ? 'Edit Job Posting' : 'Post a Job'}</h1>
+          <p className="muted">Describe the work clearly — nearby workers will see it immediately.</p>
+        </div>
         <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate(-1)}>
-          <ArrowLeft size={16} /> Back
+          <ArrowLeft size={15} /> Back
         </button>
-        <h2 style={{ fontSize: '1.15rem', fontWeight: 800 }}>
-          {isEditing ? 'Edit Job' : 'Post a Local Job'}
-        </h2>
       </div>
 
-      <form className="card stack-md" onSubmit={handleSubmit}>
-        <div className="input-group">
-          <span className="input-label">What work do you need?</span>
-          <div className="row-wrap">
-            {[...WORK_TYPES, 'Other'].map((wt) => (
-              <button
-                key={wt}
-                type="button"
-                className={`chip ${typeOfWork === wt ? 'active' : ''}`}
-                onClick={() => setTypeOfWork(wt)}
+      <form className="card stack-lg" onSubmit={handleSubmit}>
+        <section className="stack-sm">
+          <h2 className="section-title">1. Work Details</h2>
+          <div className="input-group">
+            <span className="input-label">Type of Work</span>
+            <div className="row-wrap">
+              {[...WORK_TYPES, 'Other'].map((wt) => (
+                <button
+                  key={wt}
+                  type="button"
+                  className={`chip ${typeOfWork === wt ? 'active' : ''}`}
+                  onClick={() => setTypeOfWork(wt)}
+                >
+                  {wt}
+                </button>
+              ))}
+            </div>
+            {typeOfWork === 'Other' && (
+              <input
+                type="text"
+                className="input"
+                placeholder="Enter work type (e.g. Painter, Mason)"
+                value={customWork}
+                onChange={(e) => setCustomWork(e.target.value)}
+                required
+              />
+            )}
+          </div>
+
+          <div className="input-group">
+            <label className="input-label" htmlFor="job-desc">
+              Short Note (Optional)
+            </label>
+            <input
+              id="job-desc"
+              type="text"
+              className="input"
+              placeholder="e.g. Morning breakfast & lunch prep for small hotel"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </div>
+        </section>
+
+        <div className="divider" />
+
+        <section className="stack-sm">
+          <h2 className="section-title">2. Pay & Schedule</h2>
+          <div className="grid-2" style={{ gap: 12 }}>
+            <div className="input-group">
+              <label className="input-label" htmlFor="wage-amount">
+                Wage (₹)
+              </label>
+              <input
+                id="wage-amount"
+                type="number"
+                min="1"
+                className="input tabular"
+                value={wageAmount}
+                onChange={(e) => setWageAmount(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className="input-group">
+              <label className="input-label" htmlFor="wage-unit">
+                Pay Basis
+              </label>
+              <select
+                id="wage-unit"
+                className="select"
+                value={wageUnit}
+                onChange={(e) => setWageUnit(e.target.value)}
               >
-                {wt}
+                <option value="per_day">Per Day</option>
+                <option value="per_hour">Per Hour</option>
+                <option value="per_job">Per Job</option>
+              </select>
+            </div>
+
+            <div className="input-group">
+              <label className="input-label" htmlFor="job-date">
+                Start Date
+              </label>
+              <input
+                id="job-date"
+                type="date"
+                min={todayIsoDate()}
+                className="input"
+                value={jobDate}
+                onChange={(e) => setJobDate(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className="input-group">
+              <label className="input-label" htmlFor="job-duration">
+                Duration
+              </label>
+              <input
+                id="job-duration"
+                type="text"
+                className="input"
+                placeholder="e.g. 1 day, 2 weeks"
+                value={duration}
+                onChange={(e) => setDuration(e.target.value)}
+                required
+              />
+            </div>
+          </div>
+
+          <div className="input-group">
+            <label className="input-label" htmlFor="job-timing">
+              Working Hours / Timing
+            </label>
+            <input
+              id="job-timing"
+              type="text"
+              className="input"
+              placeholder="e.g. 9 AM - 6 PM"
+              value={timing}
+              onChange={(e) => setTiming(e.target.value)}
+              required
+            />
+          </div>
+        </section>
+
+        <div className="divider" />
+
+        <section className="stack-sm">
+          <h2 className="section-title">3. Workplace & Map Pin</h2>
+          <div className="input-group">
+            <label className="input-label" htmlFor="job-address">
+              Address / Landmark
+            </label>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input
+                id="job-address"
+                type="text"
+                className="input"
+                placeholder="Shop/House name, street, city"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                required
+              />
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                style={{ whiteSpace: 'nowrap' }}
+                onClick={handleFindAddressOnMap}
+              >
+                <MapPin size={15} /> Pin Address
               </button>
-            ))}
+            </div>
+            {gpsStatus && <span className="caption">{gpsStatus}</span>}
           </div>
-          {typeOfWork === 'Other' && (
-            <input
-              type="text"
-              className="input"
-              placeholder="Enter work type (e.g. Painter, Mason)"
-              value={customWork}
-              onChange={(e) => setCustomWork(e.target.value)}
-              required
-            />
-          )}
-        </div>
 
-        <div className="input-group">
-          <label className="input-label" htmlFor="job-desc">
-            Short note (optional)
-          </label>
-          <input
-            id="job-desc"
-            type="text"
-            className="input"
-            placeholder="e.g. Morning tiffin & lunch prep for small hotel"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-          />
-        </div>
-
-        <div className="input-group">
-          <label className="input-label" htmlFor="job-address">
-            Work Place / Address
-          </label>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <input
-              id="job-address"
-              type="text"
-              className="input"
-              placeholder="Shop/House name, street, city"
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              required
-            />
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              style={{ whiteSpace: 'nowrap' }}
-              onClick={handleFindAddressOnMap}
-            >
-              <MapPin size={15} /> Pin Address
-            </button>
-          </div>
-          {gpsStatus && (
-            <span className="muted" style={{ fontSize: '0.78rem' }}>
-              {gpsStatus}
-            </span>
-          )}
-        </div>
-
-        <div className="input-group">
-          <span className="input-label">Pin Location on Map</span>
           <LocationPicker
             lat={lat}
             lng={lng}
@@ -261,93 +344,13 @@ export function PostJobPage() {
               if (!address.trim()) setAddress(suggested);
             }}
           />
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          <div className="input-group">
-            <label className="input-label" htmlFor="wage-amount">
-              Wage (₹)
-            </label>
-            <input
-              id="wage-amount"
-              type="number"
-              min="1"
-              className="input"
-              value={wageAmount}
-              onChange={(e) => setWageAmount(e.target.value)}
-              required
-            />
-          </div>
-
-          <div className="input-group">
-            <label className="input-label" htmlFor="wage-unit">
-              Paid
-            </label>
-            <select
-              id="wage-unit"
-              className="select"
-              value={wageUnit}
-              onChange={(e) => setWageUnit(e.target.value)}
-            >
-              <option value="per_day">Per Day</option>
-              <option value="per_hour">Per Hour</option>
-              <option value="per_job">Per Job</option>
-            </select>
-          </div>
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          <div className="input-group">
-            <label className="input-label" htmlFor="job-date">
-              Start Date
-            </label>
-            <input
-              id="job-date"
-              type="date"
-              min={todayIsoDate()}
-              className="input"
-              value={jobDate}
-              onChange={(e) => setJobDate(e.target.value)}
-              required
-            />
-          </div>
-
-          <div className="input-group">
-            <label className="input-label" htmlFor="job-duration">
-              Duration
-            </label>
-            <input
-              id="job-duration"
-              type="text"
-              className="input"
-              placeholder="e.g. 1 day, 2 weeks"
-              value={duration}
-              onChange={(e) => setDuration(e.target.value)}
-              required
-            />
-          </div>
-        </div>
-
-        <div className="input-group">
-          <label className="input-label" htmlFor="job-timing">
-            Timing
-          </label>
-          <input
-            id="job-timing"
-            type="text"
-            className="input"
-            placeholder="e.g. 9 AM - 6 PM"
-            value={timing}
-            onChange={(e) => setTiming(e.target.value)}
-            required
-          />
-        </div>
+        </section>
 
         {error && <div className="alert alert-error">{error}</div>}
 
         <button type="submit" className="btn btn-primary btn-full" disabled={saving}>
-          <Save size={18} />
-          {saving ? 'Saving...' : isEditing ? 'Save Changes' : 'Post Job Now'}
+          <Save size={17} />
+          {saving ? 'Publishing...' : isEditing ? 'Save Changes' : 'Publish Job'}
         </button>
       </form>
     </div>

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle, Edit3, MapPin, PlusCircle, Users, XCircle } from 'lucide-react';
+import { CheckCircle, Clock, Edit3, MapPin, PlusCircle, Users, XCircle } from 'lucide-react';
 import { apiRequest } from '../api/client';
-import { formatDate, formatWage } from '../utils/locations';
+import { formatDate } from '../utils/locations';
 
 const JOB_STATUS_BADGE = {
   open: 'badge-primary',
@@ -69,128 +69,136 @@ export function RecruiterJobsPage() {
   const completedCount = jobs.filter((j) => j.status === 'completed').length;
 
   return (
-    <div className="stack-md">
-      <div className="hero-card row-between">
+    <div className="stack-lg">
+      <div className="row-between" style={{ flexWrap: 'wrap' }}>
         <div>
-          <h2 style={{ fontSize: '1.25rem', fontWeight: 800 }}>Recruiter Dashboard</h2>
-          <p className="muted">Post local work, shortlist by rating, and hire fast.</p>
+          <h1 className="page-title">My Job Postings</h1>
+          <p className="muted">Manage active jobs, review applicants by rating, and mark completed.</p>
         </div>
-        <Link
-          to="/recruiter/post"
-          className="btn btn-sm"
-          style={{
-            textDecoration: 'none',
-            background: '#ffffff',
-            color: 'var(--primary-dark)',
-          }}
-        >
-          <PlusCircle size={16} /> Post Job
+        <Link to="/recruiter/post" className="btn btn-primary" style={{ textDecoration: 'none' }}>
+          <PlusCircle size={17} /> Post a Job
         </Link>
       </div>
 
       {/* Stats Grid */}
       <div className="stats-grid">
         <div className="stat-tile">
-          <div className="stat-value">{jobs.length}</div>
           <div className="stat-label">Total Jobs</div>
+          <div className="stat-value">{jobs.length}</div>
         </div>
         <div className="stat-tile">
-          <div className="stat-value" style={{ color: 'var(--primary)' }}>{openCount}</div>
           <div className="stat-label">Open</div>
+          <div className="stat-value" style={{ color: 'var(--brand)' }}>{openCount}</div>
         </div>
         <div className="stat-tile">
-          <div className="stat-value" style={{ color: 'var(--warning)' }}>{activeCount}</div>
           <div className="stat-label">In Progress</div>
+          <div className="stat-value" style={{ color: 'var(--warning)' }}>{activeCount}</div>
         </div>
         <div className="stat-tile">
-          <div className="stat-value" style={{ color: 'var(--success)' }}>{completedCount}</div>
           <div className="stat-label">Completed</div>
+          <div className="stat-value" style={{ color: 'var(--success)' }}>{completedCount}</div>
         </div>
       </div>
 
       {error && <div className="alert alert-error">{error}</div>}
 
       {loading ? (
-        <div className="card" style={{ textAlign: 'center', padding: 24 }}>
-          <p className="muted">Loading your jobs...</p>
+        <div className="card" style={{ textAlign: 'center', padding: 36 }}>
+          <p className="muted">Loading your job postings...</p>
         </div>
       ) : jobs.length === 0 ? (
-        <div className="card stack-md" style={{ textAlign: 'center', padding: 28 }}>
-          <h3>No jobs posted yet</h3>
-          <p className="muted">Post what work you need, where, and how much it pays.</p>
+        <div className="card stack-md" style={{ textAlign: 'center', padding: 40, alignItems: 'center' }}>
+          <h2 className="section-title">No jobs posted yet</h2>
+          <p className="muted">Describe the work, pay, and location to reach nearby workers.</p>
           <Link to="/recruiter/post" className="btn btn-primary" style={{ textDecoration: 'none' }}>
-            <PlusCircle size={18} /> Post Your First Job
+            <PlusCircle size={17} /> Post Your First Job
           </Link>
         </div>
       ) : (
-        jobs.map((job) => (
-          <div key={job._id} className="card job-card stack-sm">
-            <div className="row-between">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <h3 style={{ fontSize: '1.12rem', fontWeight: 800 }}>{job.typeOfWork}</h3>
-                <span className={`badge ${JOB_STATUS_BADGE[job.status] || 'badge-neutral'}`}>
-                  {job.status.replace('_', ' ')}
-                </span>
+        <div className="grid-2">
+          {jobs.map((job) => (
+            <article key={job._id} className="card card-interactive stack-sm" style={{ justifyContent: 'space-between' }}>
+              <div className="stack-sm">
+                <div className="row-between" style={{ alignItems: 'flex-start' }}>
+                  <div className="stack-xs">
+                    <div className="row-wrap">
+                      <h2 style={{ fontSize: '1.08rem', fontWeight: 700 }}>{job.typeOfWork}</h2>
+                      <span className={`badge ${JOB_STATUS_BADGE[job.status] || 'badge-neutral'}`}>
+                        {job.status.replace('_', ' ')}
+                      </span>
+                    </div>
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <div className="wage-display">₹{job.wageAmount}</div>
+                    <div className="wage-unit">
+                      {job.wageUnit === 'per_hour'
+                        ? 'per hour'
+                        : job.wageUnit === 'per_job'
+                        ? 'per job'
+                        : 'per day'}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="stack-xs" style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <MapPin size={14} color="var(--ink-muted)" /> {job.address}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <Clock size={14} color="var(--ink-muted)" /> {job.timing} • {formatDate(job.jobDate)} • {job.duration}
+                  </div>
+                </div>
               </div>
-              <div className="wage-pill" style={{ fontSize: '0.92rem', padding: '4px 10px' }}>
-                {formatWage(job.wageAmount, job.wageUnit)}
-              </div>
-            </div>
 
-            <div className="muted" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <MapPin size={14} color="var(--primary)" /> {job.address}
-            </div>
-            <div className="muted">
-              {job.timing} • {formatDate(job.jobDate)} • {job.duration}
-            </div>
-
-            <div className="divider" />
-
-            <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
-              <Link
-                to={`/recruiter/jobs/${job._id}/applicants`}
-                className="btn btn-primary btn-sm"
-                style={{ textDecoration: 'none' }}
-              >
-                <Users size={15} /> Applicants ({job.applicantCount || 0})
-              </Link>
-
-              <div className="row-wrap">
-                {job.status === 'in_progress' && (
-                  <button
-                    type="button"
-                    className="btn btn-success btn-sm"
-                    disabled={busyId === job._id}
-                    onClick={() => handleMarkCompleted(job._id)}
-                  >
-                    <CheckCircle size={15} /> Mark Completed
-                  </button>
-                )}
-
-                {job.status !== 'completed' && (
+              <div className="stack-sm">
+                <div className="divider" />
+                <div className="row-between" style={{ flexWrap: 'wrap' }}>
                   <Link
-                    to={`/recruiter/edit/${job._id}`}
-                    className="btn btn-outline btn-sm"
+                    to={`/recruiter/jobs/${job._id}/applicants`}
+                    className="btn btn-primary btn-sm"
                     style={{ textDecoration: 'none' }}
                   >
-                    <Edit3 size={15} /> Edit
+                    <Users size={15} /> Applicants ({job.applicantCount || 0})
                   </Link>
-                )}
 
-                {(job.status === 'open' || job.status === 'closed') && (
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    disabled={busyId === job._id}
-                    onClick={() => handleToggleClose(job)}
-                  >
-                    <XCircle size={15} /> {job.status === 'closed' ? 'Reopen' : 'Close'}
-                  </button>
-                )}
+                  <div className="row-wrap">
+                    {job.status === 'in_progress' && (
+                      <button
+                        type="button"
+                        className="btn btn-success btn-sm"
+                        disabled={busyId === job._id}
+                        onClick={() => handleMarkCompleted(job._id)}
+                      >
+                        <CheckCircle size={14} /> Complete
+                      </button>
+                    )}
+
+                    {job.status !== 'completed' && (
+                      <Link
+                        to={`/recruiter/edit/${job._id}`}
+                        className="btn btn-outline btn-sm"
+                        style={{ textDecoration: 'none' }}
+                      >
+                        <Edit3 size={14} /> Edit
+                      </Link>
+                    )}
+
+                    {(job.status === 'open' || job.status === 'closed') && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        disabled={busyId === job._id}
+                        onClick={() => handleToggleClose(job)}
+                      >
+                        <XCircle size={14} /> {job.status === 'closed' ? 'Reopen' : 'Close'}
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
-        ))
+            </article>
+          ))}
+        </div>
       )}
     </div>
   );

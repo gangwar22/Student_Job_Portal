@@ -195,7 +195,7 @@ export function AskRozgarPage({ coords }) {
 
     if (!compat.stt) {
       setErrorMsg(
-        `Voice input is not supported in ${compat.browser}. Use Chrome/Edge or type your question below.`
+        `Voice input is not supported in ${compat.browser}. Use Chrome/Edge or type below.`
       );
       setAssistantState('error');
       return;
@@ -238,16 +238,19 @@ export function AskRozgarPage({ coords }) {
   };
 
   return (
-    <div className="stack-md">
-      {/* Voice Hero Stage */}
-      <div className="hero-card stack-md" style={{ alignItems: 'center', textAlign: 'center' }}>
+    <div className="page-container-narrow stack-lg" style={{ margin: '0 auto' }}>
+      <div className="row-between">
         <div>
-          <h2 style={{ fontSize: '1.35rem', fontWeight: 800 }}>Ask Rozgar Voice Assistant</h2>
-          <p className="muted">
-            Speak in your own words to check nearby jobs, ratings, or application status.
-          </p>
+          <h1 className="page-title">Ask Rozgar</h1>
+          <p className="muted">Voice assistant grounded in your applications, ratings, and nearby jobs.</p>
         </div>
+        <span className="badge badge-neutral">
+          {coords ? 'GPS Active' : 'Personal Records'}
+        </span>
+      </div>
 
+      {/* Voice Stage */}
+      <div className="voice-stage">
         <button
           type="button"
           className={`mic-button ${assistantState}`}
@@ -257,23 +260,23 @@ export function AskRozgarPage({ coords }) {
         >
           {assistantState === 'listening' ? (
             <>
-              <MicOff size={34} />
-              <span style={{ fontSize: '0.82rem' }}>Listening...</span>
+              <MicOff size={30} />
+              <span style={{ fontSize: '0.78rem' }}>Listening...</span>
             </>
           ) : assistantState === 'thinking' ? (
             <>
-              <Loader2 size={34} className="spin" />
-              <span style={{ fontSize: '0.82rem' }}>Thinking...</span>
+              <Loader2 size={30} className="spin" />
+              <span style={{ fontSize: '0.78rem' }}>Thinking...</span>
             </>
           ) : assistantState === 'speaking' ? (
             <>
-              <Square size={30} />
-              <span style={{ fontSize: '0.82rem' }}>Stop Voice</span>
+              <Square size={26} />
+              <span style={{ fontSize: '0.78rem' }}>Stop</span>
             </>
           ) : (
             <>
-              <Mic size={36} />
-              <span style={{ fontSize: '0.82rem' }}>Tap to Speak</span>
+              <Mic size={32} />
+              <span style={{ fontSize: '0.78rem' }}>Tap to Speak</span>
             </>
           )}
         </button>
@@ -281,21 +284,15 @@ export function AskRozgarPage({ coords }) {
         <div className="row-wrap" style={{ justifyContent: 'center' }}>
           <span
             className="badge"
-            style={{ background: 'rgba(255,255,255,0.2)', color: '#ffffff' }}
+            style={{ background: 'rgba(255,255,255,0.14)', color: '#ffffff' }}
           >
-            State: {assistantState}
+            Status: {assistantState}
           </span>
           <span
             className="badge"
-            style={{ background: 'rgba(255,255,255,0.16)', color: '#ffffff' }}
+            style={{ background: 'rgba(255,255,255,0.14)', color: '#ffffff' }}
           >
-            Piper TTS: {tts.ready ? 'Ready' : tts.initializing ? 'Loading...' : 'Fallback'}
-          </span>
-          <span
-            className="badge"
-            style={{ background: 'rgba(255,255,255,0.16)', color: '#ffffff' }}
-          >
-            {coords ? 'GPS Ready' : 'Personal Records Mode'}
+            Voice: {tts.ready ? 'Piper Neural TTS' : tts.initializing ? 'Loading...' : 'Browser TTS'}
           </span>
         </div>
 
@@ -303,10 +300,11 @@ export function AskRozgarPage({ coords }) {
           <div
             style={{
               width: '100%',
-              background: 'rgba(255,255,255,0.14)',
+              background: 'rgba(255,255,255,0.1)',
               padding: '10px 14px',
               borderRadius: 12,
               fontStyle: 'italic',
+              fontSize: '0.92rem',
             }}
           >
             &ldquo;{liveCaption}&rdquo;
@@ -314,30 +312,63 @@ export function AskRozgarPage({ coords }) {
         )}
       </div>
 
-      {/* Prompt Suggestions & Text Input */}
-      <div className="card stack-sm">
-        {errorMsg && <div className="alert alert-error">{errorMsg}</div>}
+      {errorMsg && <div className="alert alert-error">{errorMsg}</div>}
 
-        <div className="row-wrap">
-          {SAMPLE_QUESTIONS.map((q) => (
-            <button
-              key={q}
-              type="button"
-              className="chip"
-              style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.8rem' }}
-              disabled={assistantState === 'thinking'}
-              onClick={() => void askBackend(q)}
-            >
-              {q}
-            </button>
-          ))}
-        </div>
+      {/* Conversation Workspace */}
+      <div className="card stack-md">
+        {messages.length === 0 ? (
+          <div className="stack-sm">
+            <span className="caption" style={{ fontWeight: 600 }}>Try asking</span>
+            <div className="grid-2" style={{ gap: 8 }}>
+              {SAMPLE_QUESTIONS.map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  style={{ justifyContent: 'flex-start', textAlign: 'left', fontWeight: 500 }}
+                  disabled={assistantState === 'thinking'}
+                  onClick={() => void askBackend(q)}
+                >
+                  &ldquo;{q}&rdquo;
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="stack-sm">
+            {messages.map((m, idx) => (
+              <div
+                key={idx}
+                className={`chat-bubble ${
+                  m.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-assistant'
+                } stack-xs`}
+              >
+                <div className="row-between">
+                  <span style={{ fontSize: '0.73rem', fontWeight: 700, opacity: 0.75 }}>
+                    {m.role === 'user' ? user?.name || 'You' : 'Ask Rozgar'}
+                  </span>
+                  {m.role === 'assistant' && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ minHeight: 26, padding: '2px 8px', fontSize: '0.74rem' }}
+                      onClick={() => void speakAnswer(m.content)}
+                    >
+                      <Volume2 size={13} /> Replay
+                    </button>
+                  )}
+                </div>
+                <p style={{ fontSize: '0.94rem' }}>{m.content}</p>
+              </div>
+            ))}
+          </div>
+        )}
 
-        <form onSubmit={handleTextSubmit} style={{ display: 'flex', gap: 8, width: '100%' }}>
+        <form onSubmit={handleTextSubmit} style={{ display: 'flex', gap: 8 }}>
           <input
             type="text"
             className="input"
-            placeholder="Or type a question here..."
+            placeholder="Or type a question..."
             value={textInput}
             onChange={(e) => setTextInput(e.target.value)}
           />
@@ -347,53 +378,17 @@ export function AskRozgarPage({ coords }) {
             disabled={assistantState === 'thinking' || !textInput.trim()}
             aria-label="Send question"
           >
-            <Send size={18} />
+            <Send size={17} />
           </button>
         </form>
       </div>
 
-      {/* Conversation Chat Bubbles */}
-      {messages.length > 0 && (
-        <div className="stack-sm">
-          {messages.map((m, idx) => (
-            <div
-              key={idx}
-              className={`chat-bubble ${
-                m.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-assistant'
-              } stack-sm`}
-            >
-              <div className="row-between">
-                <strong
-                  style={{
-                    fontSize: '0.76rem',
-                    opacity: 0.8,
-                  }}
-                >
-                  {m.role === 'user' ? user?.name || 'You' : 'Ask Rozgar'}
-                </strong>
-                {m.role === 'assistant' && (
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    style={{ minHeight: 28, padding: '2px 10px', fontSize: '0.74rem' }}
-                    onClick={() => void speakAnswer(m.content)}
-                  >
-                    <Volume2 size={13} /> Replay
-                  </button>
-                )}
-              </div>
-              <p style={{ fontSize: '0.96rem' }}>{m.content}</p>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* RAG Retrieval Debug Panel */}
-      <div className="card stack-sm">
-        <div className="row-between">
+      {/* Collapsible RAG Retrieval Inspector */}
+      <div className="card stack-sm" style={{ padding: 16 }}>
+        <div className="row-between" style={{ flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Bug size={18} color="var(--primary)" />
-            <strong>RAG Retrieval Debug View</strong>
+            <Bug size={16} color="var(--ink-secondary)" />
+            <strong style={{ fontSize: '0.9rem' }}>RAG Retrieval Inspector</strong>
           </div>
           <div className="row-wrap">
             <button
@@ -401,56 +396,44 @@ export function AskRozgarPage({ coords }) {
               className="btn btn-outline btn-sm"
               onClick={() => setShowDebug((v) => !v)}
             >
-              {showDebug ? 'Hide Details' : 'Show Why Answer'}
+              {showDebug ? 'Hide Trace' : 'Show Trace'}
             </button>
             <button type="button" className="btn btn-outline btn-sm" onClick={loadAllIndexedChunks}>
               <Database size={14} /> My Chunks
             </button>
-            <button type="button" className="btn btn-outline btn-sm" onClick={reindexMyChunks}>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={reindexMyChunks}>
               Re-index
             </button>
           </div>
         </div>
 
         {showDebug && latestDebug && (
-          <div className="stack-sm" style={{ fontSize: '0.85rem' }}>
+          <div className="stack-sm" style={{ fontSize: '0.84rem', paddingTop: 8 }}>
             <div className="divider" />
             <div className="row-wrap">
-              <span className="badge badge-primary">User Filter: {latestDebug.userIdFiltered}</span>
-              <span className="badge badge-neutral">Mode: {latestDebug.retrievalMode}</span>
+              <span className="badge badge-primary">User: {latestDebug.userIdFiltered}</span>
+              <span className="badge badge-neutral">{latestDebug.retrievalMode}</span>
               <span className="badge badge-neutral">
-                Model: {latestDebug.chatModel} / {latestDebug.embeddingModel}
+                {latestDebug.chatModel} / {latestDebug.embeddingModel}
               </span>
-              <span className="badge badge-neutral">{latestDebug.latencyMs} ms</span>
+              <span className="badge badge-neutral tabular">{latestDebug.latencyMs} ms</span>
             </div>
 
-            <div className="muted">
-              Total indexed chunks for you: {latestDebug.totalUserChunks} | Selected top-k:{' '}
-              {latestDebug.retrievedChunks?.length || 0} | Filtered out:{' '}
-              {latestDebug.filteredOutCount}
+            <div className="caption">
+              Indexed: {latestDebug.totalUserChunks} | Selected top-k: {latestDebug.retrievedChunks?.length || 0} | Filtered out: {latestDebug.filteredOutCount}
             </div>
 
             {latestDebug.retrievedChunks?.length > 0 ? (
               latestDebug.retrievedChunks.map((c, idx) => (
-                <div
-                  key={c._id || idx}
-                  style={{
-                    padding: 10,
-                    borderRadius: 10,
-                    background: 'var(--surface-alt)',
-                    border: '1px solid var(--border)',
-                  }}
-                >
-                  <div className="row-between" style={{ marginBottom: 4 }}>
+                <div key={c._id || idx} className="surface-subtle stack-xs">
+                  <div className="row-between">
                     <span className="badge badge-accent">{c.sourceType}</span>
-                    <span style={{ fontWeight: 700 }}>
-                      Vector: {c.vectorScore} | Rerank: {c.rerankScore}
+                    <span className="caption tabular" style={{ fontWeight: 700 }}>
+                      Vector {c.vectorScore} • Rerank {c.rerankScore}
                     </span>
                   </div>
-                  <div style={{ marginBottom: 4 }}>{c.text}</div>
-                  <div className="muted" style={{ fontSize: '0.78rem' }}>
-                    Why selected: {c.whySelected}
-                  </div>
+                  <div>{c.text}</div>
+                  <div className="caption">Why: {c.whySelected}</div>
                 </div>
               ))
             ) : (
@@ -460,11 +443,11 @@ export function AskRozgarPage({ coords }) {
             )}
 
             {latestDebug.nearbyJobsUsed?.length > 0 && (
-              <div className="stack-sm">
-                <strong>Nearby Open Jobs Passed as Context:</strong>
+              <div className="stack-xs">
+                <strong style={{ fontSize: '0.82rem' }}>Nearby Open Jobs Context:</strong>
                 {latestDebug.nearbyJobsUsed.map((j) => (
-                  <div key={j.id} className="muted">
-                    • {j.typeOfWork} at {j.address} ({j.distanceKm} km, Rs {j.wageAmount})
+                  <div key={j.id} className="caption">
+                    • {j.typeOfWork} at {j.address} ({j.distanceKm} km, ₹{j.wageAmount})
                   </div>
                 ))}
               </div>
@@ -473,31 +456,24 @@ export function AskRozgarPage({ coords }) {
         )}
 
         {showDebug && !latestDebug && (
-          <p className="muted">Ask a question above to inspect retrieved chunks and scores.</p>
+          <p className="caption">Ask a question above to inspect retrieved chunks and scores.</p>
         )}
 
         {allChunks && (
-          <div className="stack-sm" style={{ fontSize: '0.84rem', marginTop: 6 }}>
+          <div className="stack-xs" style={{ fontSize: '0.83rem', paddingTop: 6 }}>
             <div className="divider" />
             <strong>
-              Indexed RAG Chunks for {user?.name} ({allChunks.count}):
+              Indexed Records for {user?.name} ({allChunks.count})
             </strong>
             {allChunks.chunks.length === 0 ? (
-              <p className="muted">No chunks indexed yet. Apply to a job or receive a rating.</p>
+              <p className="caption">No chunks indexed yet.</p>
             ) : (
               allChunks.chunks.map((c) => (
-                <div
-                  key={c.id}
-                  style={{
-                    padding: 8,
-                    borderRadius: 8,
-                    background: 'var(--surface-alt)',
-                  }}
-                >
+                <div key={c.id} className="surface-subtle">
                   <span className="badge badge-neutral" style={{ marginRight: 6 }}>
                     {c.sourceType}
                   </span>
-                  <span className="muted" style={{ marginRight: 6 }}>
+                  <span className="caption" style={{ marginRight: 6 }}>
                     ({c.embeddingDims}d)
                   </span>
                   {c.text}

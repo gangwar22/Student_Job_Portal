@@ -9,6 +9,7 @@ import jobRoutes from './routes/jobRoutes.js';
 import applicationRoutes from './routes/applicationRoutes.js';
 import ratingRoutes from './routes/ratingRoutes.js';
 import assistantRoutes from './routes/assistantRoutes.js';
+import adminRoutes from './routes/adminRoutes.js';
 import { getActiveAiInfo } from './services/aiService.js';
 import { seedDatabase } from './services/seedService.js';
 import { Job } from './models/Job.js';
@@ -46,6 +47,7 @@ app.use('/api/jobs', jobRoutes);
 app.use('/api/applications', applicationRoutes);
 app.use('/api/ratings', ratingRoutes);
 app.use('/api/assistant', assistantRoutes);
+app.use('/api/admin', adminRoutes);
 
 app.use((req, res) => {
   res.status(404).json({ error: `Route not found: ${req.method} ${req.originalUrl}` });

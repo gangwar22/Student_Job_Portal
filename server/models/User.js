@@ -19,8 +19,41 @@ const userSchema = new mongoose.Schema(
     role: {
       type: String,
       required: true,
-      enum: ['worker', 'recruiter'],
+      enum: ['worker', 'recruiter', 'admin'],
       immutable: true, // One phone number = one account = one role
+    },
+    // Student / Worker Profile Builder fields (no email, no resume)
+    skills: {
+      type: [String],
+      default: [],
+    },
+    experience: {
+      type: String,
+      trim: true,
+      maxlength: 60,
+      default: '',
+    },
+    preferredArea: {
+      type: String,
+      trim: true,
+      maxlength: 120,
+      default: '',
+    },
+    availability: {
+      type: String,
+      trim: true,
+      maxlength: 60,
+      default: '',
+    },
+    languages: {
+      type: [String],
+      default: [],
+    },
+    bio: {
+      type: String,
+      trim: true,
+      maxlength: 300,
+      default: '',
     },
     averageRating: {
       type: Number,

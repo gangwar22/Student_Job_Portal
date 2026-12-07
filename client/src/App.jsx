@@ -17,9 +17,10 @@ import { PostJobPage } from './pages/PostJobPage';
 import { JobApplicantsPage } from './pages/JobApplicantsPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { AskRozgarPage } from './pages/AskRozgarPage';
+import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { RatingBadge } from './components/RatingBadge';
 
-function AuthenticatedShell() {
+function MainAppRoutes() {
   const { user, loading } = useAuth();
   const [coords, setCoords] = useState(null);
 
@@ -31,7 +32,7 @@ function AuthenticatedShell() {
           setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
         },
         () => {
-          // Handled inside WorkerFeedPage / AskRozgarPage gracefully
+          // Handled inside WorkerFeedPage / AskRozgarPage
         },
         { timeout: 6000 }
       );
@@ -50,28 +51,72 @@ function AuthenticatedShell() {
     return <LoginPage />;
   }
 
+  if (user.role === 'admin') {
+    return <Navigate to="/admin" replace />;
+  }
+
   const isWorker = user.role === 'worker';
   const defaultRoute = isWorker ? '/jobs' : '/recruiter';
+  const initials = (user.name || 'U')
+    .split(' ')
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase())
+    .join('');
+
+  const navItems = isWorker
+    ? [
+        { to: '/jobs', label: 'Find Work', icon: MapPin },
+        { to: '/applications', label: 'Applications', icon: ClipboardList },
+        { to: '/assistant', label: 'Ask Rozgar', icon: Mic },
+        { to: '/profile', label: 'Profile', icon: User },
+      ]
+    : [
+        { to: '/recruiter', label: 'My Jobs', icon: Briefcase, end: true },
+        { to: '/recruiter/post', label: 'Post Job', icon: PlusCircle },
+        { to: '/profile', label: 'Profile', icon: User },
+      ];
 
   return (
     <div className="app-shell">
       <header className="top-header">
-        <div className="brand">
-          <div className="brand-logo">R</div>
-          <div>
-            <div className="brand-title">Rozgar</div>
-            <div className="brand-sub">
-              {isWorker ? 'Worker Mode' : 'Recruiter Mode'}
+        <div className="top-header-inner">
+          <NavLink to={defaultRoute} className="brand">
+            <div className="brand-mark">R</div>
+            <div>
+              <div className="brand-name">Rozgar</div>
+              <div className="brand-tag">
+                {isWorker ? 'Worker & Student' : 'Recruiter'}
+              </div>
             </div>
-          </div>
-        </div>
+          </NavLink>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span style={{ fontWeight: 700, fontSize: '0.9rem' }}>{user.name}</span>
-          <RatingBadge
-            averageRating={user.averageRating}
-            ratingCount={user.ratingCount}
-          />
+          <nav className="desktop-nav" aria-label="Desktop navigation">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  className={({ isActive }) =>
+                    `desktop-nav-link ${isActive ? 'active' : ''}`
+                  }
+                >
+                  <Icon size={16} />
+                  <span>{item.label}</span>
+                </NavLink>
+              );
+            })}
+          </nav>
+
+          <NavLink to="/profile" className="user-pill" style={{ textDecoration: 'none' }}>
+            <span className="user-avatar-sm">{initials}</span>
+            <span>{user.name.split(' ')[0]}</span>
+            <RatingBadge
+              averageRating={user.averageRating}
+              ratingCount={user.ratingCount}
+            />
+          </NavLink>
         </div>
       </header>
 
@@ -106,64 +151,21 @@ function AuthenticatedShell() {
         </Routes>
       </main>
 
-      <nav className="bottom-nav" aria-label="Main navigation">
-        {isWorker ? (
-          <>
+      <nav className="bottom-nav" aria-label="Mobile navigation">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          return (
             <NavLink
-              to="/jobs"
+              key={item.to}
+              to={item.to}
+              end={item.end}
               className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
             >
-              <MapPin size={20} />
-              <span>Nearby Jobs</span>
+              <Icon size={20} />
+              <span>{item.label}</span>
             </NavLink>
-            <NavLink
-              to="/applications"
-              className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-            >
-              <ClipboardList size={20} />
-              <span>Applied</span>
-            </NavLink>
-            <NavLink
-              to="/assistant"
-              className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-            >
-              <Mic size={20} />
-              <span>Ask Rozgar</span>
-            </NavLink>
-            <NavLink
-              to="/profile"
-              className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-            >
-              <User size={20} />
-              <span>Profile</span>
-            </NavLink>
-          </>
-        ) : (
-          <>
-            <NavLink
-              to="/recruiter"
-              end
-              className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-            >
-              <Briefcase size={20} />
-              <span>My Jobs</span>
-            </NavLink>
-            <NavLink
-              to="/recruiter/post"
-              className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-            >
-              <PlusCircle size={20} />
-              <span>Post Job</span>
-            </NavLink>
-            <NavLink
-              to="/profile"
-              className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-            >
-              <User size={20} />
-              <span>Profile</span>
-            </NavLink>
-          </>
-        )}
+          );
+        })}
       </nav>
     </div>
   );
@@ -173,7 +175,10 @@ export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <AuthenticatedShell />
+        <Routes>
+          <Route path="/admin" element={<AdminDashboardPage />} />
+          <Route path="*" element={<MainAppRoutes />} />
+        </Routes>
       </AuthProvider>
     </BrowserRouter>
   );

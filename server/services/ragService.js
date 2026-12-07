@@ -306,6 +306,33 @@ export async function retrieveUserChunks({ userId, queryText, topK }) {
 }
 
 /**
+ * Index or update the user's own Profile Builder chunk for RAG.
+ */
+export async function indexProfileChunk(userId) {
+  const user = await User.findById(userId).lean();
+  if (!user) return null;
+
+  const parts = [`Profile of ${user.name} (${user.role}).`];
+  if (user.skills?.length) parts.push(`Skills: ${user.skills.join(', ')}.`);
+  if (user.experience) parts.push(`Experience: ${user.experience}.`);
+  if (user.preferredArea) parts.push(`Preferred work area: ${user.preferredArea}.`);
+  if (user.availability) parts.push(`Availability: ${user.availability}.`);
+  if (user.languages?.length) parts.push(`Languages: ${user.languages.join(', ')}.`);
+  if (user.bio) parts.push(`About: ${user.bio}.`);
+
+  return upsertChunk({
+    userId: user._id,
+    sourceType: 'profile',
+    sourceId: user._id,
+    text: parts.join(' '),
+    metadata: {
+      skills: user.skills || [],
+      preferredArea: user.preferredArea || '',
+    },
+  });
+}
+
+/**
  * Helper to ensure a user's existing records are indexed if missing (useful during initial setup).
  */
 export async function syncUserChunksIfEmpty(userId) {
@@ -313,6 +340,12 @@ export async function syncUserChunksIfEmpty(userId) {
   if (existingCount > 0) return 0;
 
   let indexed = 0;
+  const user = await User.findById(userId).lean();
+  if (user && (user.skills?.length || user.experience || user.preferredArea || user.bio)) {
+    await indexProfileChunk(userId);
+    indexed += 1;
+  }
+
   const apps = await Application.find({ worker: userId }).select('_id job status');
   for (const app of apps) {
     await indexApplicationChunk(app._id);
