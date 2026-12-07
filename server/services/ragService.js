@@ -1,0 +1,333 @@
+import mongoose from 'mongoose';
+import { Application } from '../models/Application.js';
+import { Chunk } from '../models/Chunk.js';
+import { Job } from '../models/Job.js';
+import { Rating } from '../models/Rating.js';
+import { User } from '../models/User.js';
+import { embedText } from './aiService.js';
+
+function formatWageUnit(unit) {
+  if (unit === 'per_hour') return 'per hour';
+  if (unit === 'per_job') return 'per job';
+  return 'per day';
+}
+
+function formatDateShort(date) {
+  if (!date) return '';
+  return new Date(date).toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+function cosineSimilarity(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length === 0 || a.length !== b.length) {
+    return 0;
+  }
+  let dot = 0;
+  let normA = 0;
+  let normB = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    dot += a[i] * b[i];
+    normA += a[i] * a[i];
+    normB += b[i] * b[i];
+  }
+  if (normA === 0 || normB === 0) return 0;
+  return dot / (Math.sqrt(normA) * Math.sqrt(normB));
+}
+
+/**
+ * Upsert a chunk document and compute its embedding on write.
+ */
+async function upsertChunk({ userId, sourceType, sourceId, text, metadata = {} }) {
+  const embedding = await embedText(text);
+  return Chunk.findOneAndUpdate(
+    { userId, sourceType, sourceId },
+    {
+      $set: {
+        userId,
+        sourceType,
+        sourceId,
+        text,
+        embedding,
+        metadata,
+      },
+    },
+    { upsert: true, new: true }
+  );
+}
+
+/**
+ * Index or update an Application chunk for the worker.
+ * Called on apply and whenever recruiter changes application status.
+ */
+export async function indexApplicationChunk(applicationId) {
+  const app = await Application.findById(applicationId)
+    .populate({
+      path: 'job',
+      populate: { path: 'recruiter', select: 'name' },
+    })
+    .populate('worker', 'name');
+
+  if (!app || !app.job) return null;
+
+  const job = app.job;
+  const recruiterName = job.recruiter?.name || 'a recruiter';
+  const dateStr = formatDateShort(job.jobDate);
+  const text = `Applied to ${job.typeOfWork} job at ${job.address} with ${recruiterName}, Rs ${job.wageAmount} ${formatWageUnit(job.wageUnit)}. Timing: ${job.timing}${dateStr ? ` on ${dateStr}` : ''}, Duration: ${job.duration}. Application status: ${app.status}.`;
+
+  return upsertChunk({
+    userId: app.worker._id,
+    sourceType: 'application',
+    sourceId: app._id,
+    text,
+    metadata: {
+      jobId: job._id.toString(),
+      jobType: job.typeOfWork,
+      status: app.status,
+      wageAmount: job.wageAmount,
+    },
+  });
+}
+
+/**
+ * Index a Rating chunk for the recipient (toUser).
+ */
+export async function indexRatingChunk(ratingId) {
+  const rating = await Rating.findById(ratingId)
+    .populate('job', 'typeOfWork address')
+    .populate('fromUser', 'name role')
+    .populate('toUser', 'averageRating ratingCount');
+
+  if (!rating || !rating.job) return null;
+
+  const fromName = rating.fromUser?.name || 'a user';
+  const commentPart = rating.comment ? ` Comment: ${rating.comment}.` : '';
+  const summaryPart =
+    rating.toUser?.ratingCount > 0
+      ? ` Overall rating is now ${rating.toUser.averageRating.toFixed(1)} out of 5 stars from ${rating.toUser.ratingCount} ratings.`
+      : '';
+
+  const text = `Received ${rating.stars} out of 5 stars rating from ${fromName} for ${rating.job.typeOfWork} job at ${rating.job.address}.${commentPart}${summaryPart}`;
+
+  return upsertChunk({
+    userId: rating.toUser._id,
+    sourceType: 'rating',
+    sourceId: rating._id,
+    text,
+    metadata: {
+      jobId: rating.job._id.toString(),
+      stars: rating.stars,
+      fromUserName: fromName,
+    },
+  });
+}
+
+/**
+ * Index a completed Job chunk for the hired worker (and recruiter summary).
+ */
+export async function indexCompletedJobChunk(jobId, workerId) {
+  const job = await Job.findById(jobId).populate('recruiter', 'name');
+  if (!job || !workerId) return null;
+
+  const recruiterName = job.recruiter?.name || 'a recruiter';
+  const dateStr = formatDateShort(job.jobDate);
+  const text = `Completed ${job.typeOfWork} job at ${job.address} for ${recruiterName}, earning Rs ${job.wageAmount} ${formatWageUnit(job.wageUnit)}. Duration: ${job.duration}${dateStr ? ` (${dateStr})` : ''}. Job status: completed.`;
+
+  return upsertChunk({
+    userId: workerId,
+    sourceType: 'job',
+    sourceId: job._id,
+    text,
+    metadata: {
+      jobId: job._id.toString(),
+      jobType: job.typeOfWork,
+      status: job.status,
+      wageAmount: job.wageAmount,
+    },
+  });
+}
+
+/**
+ * Tokenize query and compute lexical overlap score [0, 1] for hybrid reranking.
+ */
+function computeKeywordOverlap(query, text) {
+  const stopWords = new Set([
+    'what', 'is', 'my', 'the', 'are', 'near', 'me', 'with', 'about', 'how',
+    'did', 'was', 'for', 'and', 'last', 'any', 'have', 'which', 'of', 'those',
+    'in', 'on', 'to', 'a', 'an', 'do', 'i', 'get', 'got',
+  ]);
+  const tokenize = (s) =>
+    String(s || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length > 1 && !stopWords.has(w));
+
+  const qTokens = tokenize(query);
+  if (qTokens.length === 0) return { score: 0, matchedWords: [] };
+
+  const tLower = String(text || '').toLowerCase();
+  let matches = 0;
+  const matchedWords = [];
+  for (const token of qTokens) {
+    if (tLower.includes(token)) {
+      matches += 1;
+      matchedWords.push(token);
+    }
+  }
+  return {
+    score: matches / qTokens.length,
+    matchedWords,
+  };
+}
+
+/**
+ * Retrieve and rerank chunks strictly filtered to the authenticated userId.
+ * Uses MongoDB Atlas $vectorSearch with a mandatory userId pre-filter, with a safe
+ * user-filtered cosine fallback if running against local MongoDB without Atlas Search.
+ */
+export async function retrieveUserChunks({ userId, queryText, topK }) {
+  const k = Math.min(Math.max(Number(topK || process.env.RAG_TOP_K || 5), 1), 10);
+  const numCandidates = Number(process.env.RAG_CANDIDATES) || 40;
+  const minScore = Number(process.env.RAG_MIN_SCORE) || 0.25;
+  const indexName = process.env.ATLAS_VECTOR_INDEX_NAME || 'chunk_vector_index';
+  const userObjectId = new mongoose.Types.ObjectId(userId);
+
+  const queryVector = await embedText(queryText);
+
+  let rawCandidates = [];
+  let retrievalMode = 'atlas_vector_search';
+
+  try {
+    rawCandidates = await Chunk.aggregate([
+      {
+        $vectorSearch: {
+          index: indexName,
+          path: 'embedding',
+          queryVector,
+          numCandidates,
+          limit: Math.max(k * 2, 10),
+          filter: { userId: userObjectId },
+        },
+      },
+      {
+        $project: {
+          userId: 1,
+          sourceType: 1,
+          sourceId: 1,
+          text: 1,
+          metadata: 1,
+          updatedAt: 1,
+          vectorScore: { $meta: 'vectorSearchScore' },
+        },
+      },
+    ]);
+  } catch (err) {
+    // Graceful fallback ONLY when Atlas $vectorSearch stage/index is unavailable
+    retrievalMode = 'user_filtered_cosine_fallback';
+    const userChunks = await Chunk.find({ userId: userObjectId })
+      .select('userId sourceType sourceId text metadata updatedAt embedding')
+      .lean();
+
+    rawCandidates = userChunks
+      .map((doc) => ({
+        _id: doc._id,
+        userId: doc.userId,
+        sourceType: doc.sourceType,
+        sourceId: doc.sourceId,
+        text: doc.text,
+        metadata: doc.metadata,
+        updatedAt: doc.updatedAt,
+        vectorScore: cosineSimilarity(queryVector, doc.embedding),
+      }))
+      .sort((a, b) => b.vectorScore - a.vectorScore)
+      .slice(0, Math.max(k * 2, 10));
+  }
+
+  // Hybrid Reranking: vector similarity (75%) + keyword overlap (15%) + recency (10%)
+  const now = Date.now();
+  const qLower = String(queryText || '').toLowerCase();
+
+  const reranked = rawCandidates
+    .map((chunk) => {
+      const { score: keywordScore, matchedWords } = computeKeywordOverlap(queryText, chunk.text);
+      const ageDays = Math.max(0, (now - new Date(chunk.updatedAt || now).getTime()) / 86400000);
+      const recencyScore = Math.exp(-ageDays / 30);
+
+      // Intent alignment boost
+      let intentBoost = 0;
+      if (qLower.includes('rating') || qLower.includes('star') || qLower.includes('review')) {
+        if (chunk.sourceType === 'rating') intentBoost = 0.08;
+      } else if (qLower.includes('application') || qLower.includes('applied') || qLower.includes('shortlist') || qLower.includes('status')) {
+        if (chunk.sourceType === 'application') intentBoost = 0.08;
+      } else if (qLower.includes('completed') || qLower.includes('past') || qLower.includes('worked')) {
+        if (chunk.sourceType === 'job') intentBoost = 0.08;
+      }
+
+      const rerankScore =
+        0.75 * (chunk.vectorScore || 0) +
+        0.15 * keywordScore +
+        0.1 * recencyScore +
+        intentBoost;
+
+      const reasons = [
+        `semantic similarity ${(chunk.vectorScore || 0).toFixed(3)}`,
+        matchedWords.length > 0 ? `matched terms: ${matchedWords.join(', ')}` : 'no exact keyword overlap',
+        intentBoost > 0 ? `matches ${chunk.sourceType} intent` : null,
+        `recency weight ${recencyScore.toFixed(2)}`,
+      ].filter(Boolean);
+
+      return {
+        _id: chunk._id.toString(),
+        sourceType: chunk.sourceType,
+        sourceId: chunk.sourceId.toString(),
+        text: chunk.text,
+        vectorScore: Number((chunk.vectorScore || 0).toFixed(4)),
+        keywordScore: Number(keywordScore.toFixed(4)),
+        rerankScore: Number(rerankScore.toFixed(4)),
+        whySelected: reasons.join('; '),
+        updatedAt: chunk.updatedAt,
+      };
+    })
+    .filter((c) => c.vectorScore >= minScore || c.rerankScore >= minScore + 0.05)
+    .sort((a, b) => b.rerankScore - a.rerankScore)
+    .slice(0, k);
+
+  const totalUserChunks = await Chunk.countDocuments({ userId: userObjectId });
+
+  return {
+    chunks: reranked,
+    retrievalMode,
+    totalUserChunks,
+    filteredOutCount: Math.max(0, totalUserChunks - reranked.length),
+  };
+}
+
+/**
+ * Helper to ensure a user's existing records are indexed if missing (useful during initial setup).
+ */
+export async function syncUserChunksIfEmpty(userId) {
+  const existingCount = await Chunk.countDocuments({ userId });
+  if (existingCount > 0) return 0;
+
+  let indexed = 0;
+  const apps = await Application.find({ worker: userId }).select('_id job status');
+  for (const app of apps) {
+    await indexApplicationChunk(app._id);
+    indexed += 1;
+    if (app.status === 'completed') {
+      await indexCompletedJobChunk(app.job, userId);
+      indexed += 1;
+    }
+  }
+
+  const ratings = await Rating.find({ toUser: userId }).select('_id');
+  for (const rating of ratings) {
+    await indexRatingChunk(rating._id);
+    indexed += 1;
+  }
+
+  return indexed;
+}
