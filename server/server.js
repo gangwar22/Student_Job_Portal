@@ -53,10 +53,14 @@ function validateProductionEnv() {
 
 function getAllowedOrigins() {
   const raw = process.env.CLIENT_URL || 'http://localhost:5173';
-  return raw
+  const origins = raw
     .split(',')
     .map((origin) => origin.trim().replace(/\/+$/, ''))
     .filter(Boolean);
+  if (process.env.ALLOW_VERCEL_ORIGINS !== 'false' && !origins.includes('https://*.vercel.app')) {
+    origins.push('https://*.vercel.app');
+  }
+  return origins;
 }
 
 function isOriginAllowed(origin, allowed) {

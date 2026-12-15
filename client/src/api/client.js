@@ -32,11 +32,18 @@ export async function apiRequest(path, { method = 'GET', body, token } = {}) {
     headers.Authorization = `Bearer ${authToken}`;
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    method,
-    headers,
-    body: body !== undefined ? (isFormData ? body : JSON.stringify(body)) : undefined,
-  });
+  let res;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      method,
+      headers,
+      body: body !== undefined ? (isFormData ? body : JSON.stringify(body)) : undefined,
+    });
+  } catch {
+    throw new Error(
+      `Cannot reach backend server (${API_BASE}). If deployed on Render free tier, wait 20–30s for wake-up or check CORS/CLIENT_URL settings.`
+    );
+  }
 
   const text = await res.text();
   let data = {};
