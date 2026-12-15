@@ -15,7 +15,7 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
-import { API_BASE, apiRequest, getStoredToken } from '../api/client';
+import { apiFetch, apiRequest, getStoredToken } from '../api/client';
 import { JobDescription } from '../components/JobDescription';
 import { RatingBadge } from '../components/RatingBadge';
 import { useAuth } from '../context/AuthContext';
@@ -134,7 +134,7 @@ export function AdminDashboardPage() {
       const headers = {};
       const token = getStoredToken();
       if (token) headers.Authorization = `Bearer ${token}`;
-      const response = await fetch(`${API_BASE}/admin/users/${userId}/resume`, { headers });
+      const response = await apiFetch(`/admin/users/${userId}/resume`, { headers });
       if (!response.ok) {
         const responseData = await response.json().catch(() => ({}));
         throw new Error(responseData.error || 'Unable to download this resume.');
