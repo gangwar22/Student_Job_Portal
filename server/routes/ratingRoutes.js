@@ -5,7 +5,7 @@ import { Job } from '../models/Job.js';
 import { Rating } from '../models/Rating.js';
 import { User } from '../models/User.js';
 import { authenticate } from '../middleware/auth.js';
-import { indexRatingChunk } from '../services/ragService.js';
+import { indexProfileChunk, indexRatingChunk } from '../services/ragService.js';
 
 const router = express.Router();
 
@@ -91,6 +91,7 @@ router.post('/', authenticate, async (req, res, next) => {
 
     try {
       await indexRatingChunk(rating._id);
+      await indexProfileChunk(toUserId);
     } catch (ragErr) {
       console.warn('[RAG] Failed to index rating chunk:', ragErr.message);
     }
@@ -122,6 +123,23 @@ router.get('/user/:userId', authenticate, async (req, res, next) => {
     );
     if (!user) {
       return res.status(404).json({ error: 'User not found.' });
+    }
+
+    if (user._id.toString() !== req.user.userId && req.user.role !== 'admin') {
+      if (req.user.role !== 'recruiter') {
+        return res.status(403).json({ error: 'You can only view your own rating profile.' });
+      }
+
+      const ownedJobIds = await Job.find({ recruiter: req.user.userId }).distinct('_id');
+      const isApplicant = ownedJobIds.length > 0 && await Application.exists({
+        worker: user._id,
+        job: { $in: ownedJobIds },
+      });
+      if (!isApplicant) {
+        return res.status(403).json({
+          error: 'Recruiters can view ratings only for workers who applied to their jobs.',
+        });
+      }
     }
 
     const ratings = await Rating.find({ toUser: user._id })

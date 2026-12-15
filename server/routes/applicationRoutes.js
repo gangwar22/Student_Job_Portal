@@ -89,7 +89,7 @@ router.get('/my', authenticate, requireRole('worker'), async (req, res, next) =>
  * GET /api/applications/job/:jobId?sort=rating|newest
  * Recruiter views all applicants for a specific job they posted.
  */
-router.get('/job/:jobId', authenticate, requireRole('recruiter'), async (req, res, next) => {
+router.get('/job/:jobId', authenticate, requireRole('recruiter', 'admin'), async (req, res, next) => {
   try {
     const { jobId } = req.params;
     if (!mongoose.isValidObjectId(jobId)) {
@@ -100,14 +100,14 @@ router.get('/job/:jobId', authenticate, requireRole('recruiter'), async (req, re
     if (!job) {
       return res.status(404).json({ error: 'Job not found.' });
     }
-    if (job.recruiter.toString() !== req.user.userId) {
+    if (req.user.role !== 'admin' && job.recruiter.toString() !== req.user.userId) {
       return res.status(403).json({ error: 'You can only view applicants for your own jobs.' });
     }
 
     const applications = await Application.find({ job: jobId })
       .populate(
         'worker',
-        'name phone averageRating ratingCount skills experience preferredArea availability languages bio'
+        'name averageRating ratingCount skills profileIsSample linkedinUrl githubUrl portfolioUrl experience preferredArea availability languages bio'
       )
       .lean();
 
@@ -119,6 +119,7 @@ router.get('/job/:jobId', authenticate, requireRole('recruiter'), async (req, re
 
     const enriched = applications.map((app) => ({
       ...app,
+      worker: app.worker,
       hasRatedWorker: app.worker ? ratedWorkerIds.has(app.worker._id.toString()) : false,
     }));
 
@@ -145,12 +146,18 @@ router.get('/job/:jobId', authenticate, requireRole('recruiter'), async (req, re
  * PATCH /api/applications/:id/status
  * Recruiter shortlists, rejects, or hires an applicant. Hiring moves job to "in_progress".
  */
-router.patch('/:id/status', authenticate, requireRole('recruiter'), async (req, res, next) => {
+router.patch('/:id/status', authenticate, requireRole('recruiter', 'admin'), async (req, res, next) => {
   try {
     const { status } = req.body;
     if (!['shortlisted', 'rejected', 'hired'].includes(status)) {
       return res.status(400).json({
         error: 'Status must be shortlisted, rejected, or hired.',
+      });
+    }
+    const rejectionFeedback = req.body.rejectionFeedback ?? '';
+    if (typeof rejectionFeedback !== 'string' || rejectionFeedback.length > 500) {
+      return res.status(400).json({
+        error: 'Rejection feedback must be text with a maximum of 500 characters.',
       });
     }
 
@@ -159,7 +166,7 @@ router.patch('/:id/status', authenticate, requireRole('recruiter'), async (req, 
       return res.status(404).json({ error: 'Application not found.' });
     }
 
-    if (application.job.recruiter.toString() !== req.user.userId) {
+    if (req.user.role !== 'admin' && application.job.recruiter.toString() !== req.user.userId) {
       return res.status(403).json({ error: 'Only the job owner can update applicant status.' });
     }
 
@@ -181,6 +188,7 @@ router.patch('/:id/status', authenticate, requireRole('recruiter'), async (req, 
     }
 
     application.status = status;
+    application.rejectionFeedback = status === 'rejected' ? rejectionFeedback.trim() : '';
     await application.save();
 
     try {

@@ -1,18 +1,11 @@
-import { useEffect, useState } from 'react';
-import { CheckCircle2, Edit3, LogOut, Phone, Save, Star, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Briefcase, CheckCircle2, Edit3, LogOut, Phone, Save, Shield, Star, X } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { RatingBadge } from '../components/RatingBadge';
 import { useAuth } from '../context/AuthContext';
-import { WORK_TYPES, formatDate } from '../utils/locations';
-
-const SKILL_OPTIONS = [
-  ...WORK_TYPES,
-  'Data Entry',
-  'Computer Operator',
-  'Shop Assistant',
-  'Tutoring',
-  'Part-time',
-];
+import { formatDate } from '../utils/locations';
+import { SKILL_OPTIONS } from '../utils/skills';
 
 const EXPERIENCE_OPTIONS = [
   'Fresher',
@@ -50,10 +43,17 @@ export function ProfilePage() {
   const [availability, setAvailability] = useState('');
   const [languages, setLanguages] = useState([]);
   const [bio, setBio] = useState('');
+  const [linkedinUrl, setLinkedinUrl] = useState('');
+  const [githubUrl, setGithubUrl] = useState('');
+  const [portfolioUrl, setPortfolioUrl] = useState('');
+  const [profileConfirmed, setProfileConfirmed] = useState(false);
+  const [selectedResumeFile, setSelectedResumeFile] = useState(null);
+  const resumeFileInput = useRef(null);
+  const [resumeBusy, setResumeBusy] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (!user?.id) return;
+    if (!user?.id || editing) return;
     setName(user.name || '');
     setSkills(user.skills || []);
     setExperience(user.experience || '');
@@ -61,7 +61,11 @@ export function ProfilePage() {
     setAvailability(user.availability || '');
     setLanguages(user.languages || []);
     setBio(user.bio || '');
-  }, [user]);
+    setLinkedinUrl(user.linkedinUrl || '');
+    setGithubUrl(user.githubUrl || '');
+    setPortfolioUrl(user.portfolioUrl || '');
+    setProfileConfirmed(false);
+  }, [user, editing]);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -96,10 +100,26 @@ export function ProfilePage() {
     setError('');
     setSaveMsg('');
     try {
+      const body = { name, skills, experience, preferredArea, availability, languages, bio };
+      if (user.role === 'worker') {
+        Object.assign(body, {
+          linkedinUrl,
+          githubUrl,
+          portfolioUrl,
+          confirmRealProfile: profileConfirmed,
+        });
+      }
       await apiRequest('/auth/profile', {
         method: 'PUT',
-        body: { name, skills, experience, preferredArea, availability, languages, bio },
+        body,
       });
+      if (selectedResumeFile && user.role === 'worker') {
+        const formData = new FormData();
+        formData.append('resume', selectedResumeFile);
+        await apiRequest('/auth/profile/resume', { method: 'PUT', body: formData });
+        setSelectedResumeFile(null);
+        if (resumeFileInput.current) resumeFileInput.current.value = '';
+      }
       await refreshUser();
       setEditing(false);
       setSaveMsg('Profile updated successfully.');
@@ -110,12 +130,59 @@ export function ProfilePage() {
     }
   };
 
+  const handleResumeFileChange = (e) => {
+    const file = e.target.files?.[0] || null;
+    if (!file) return;
+    if (file.type !== 'application/pdf') {
+      setError('Resume must be a PDF file.');
+      e.target.value = '';
+      setSelectedResumeFile(null);
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError('Resume PDF must be 5 MB or smaller.');
+      e.target.value = '';
+      setSelectedResumeFile(null);
+      return;
+    }
+    setError('');
+    setSelectedResumeFile(file);
+  };
+
+  const handleRemoveResume = async () => {
+    setResumeBusy(true);
+    setError('');
+    setSaveMsg('');
+    try {
+      await apiRequest('/auth/profile/resume', { method: 'DELETE' });
+      setSelectedResumeFile(null);
+      if (resumeFileInput.current) resumeFileInput.current.value = '';
+      await refreshUser();
+      setSaveMsg('Uploaded resume removed.');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setResumeBusy(false);
+    }
+  };
+
+  const handleToggleEditing = () => {
+    if (editing) {
+      setSelectedResumeFile(null);
+      if (resumeFileInput.current) resumeFileInput.current.value = '';
+      setError('');
+    }
+    setEditing((current) => !current);
+  };
+
   const initials = (user.name || 'U')
     .split(' ')
     .slice(0, 2)
     .map((p) => p[0]?.toUpperCase())
     .join('');
 
+  const isWorker = user.role === 'worker';
+  const isAdmin = user.role === 'admin';
   const avg = profile?.averageRating ?? user.averageRating;
   const count = profile?.ratingCount ?? user.ratingCount;
   const completion = user.profileCompletion ?? 20;
@@ -124,8 +191,16 @@ export function ProfilePage() {
     <div className="stack-lg">
       <div className="row-between">
         <div>
-          <h1 className="page-title">Profile & Trust Ratings</h1>
-          <p className="muted">Keep your skills and availability updated so recruiters hire faster.</p>
+          <h1 className="page-title">
+            {isWorker ? 'Profile & Trust Ratings' : 'Account & Trust Ratings'}
+          </h1>
+          <p className="muted">
+            {isWorker
+              ? 'Keep your skills and availability updated so recruiters hire faster.'
+              : isAdmin
+                ? 'Administrator account with access to Admin Console, Recruiter Dashboard, and worker profile reviews.'
+                : 'View your recruiter account details, trust ratings from workers, or sign out.'}
+          </p>
         </div>
       </div>
 
@@ -181,52 +256,74 @@ export function ProfilePage() {
             <RatingBadge averageRating={avg} ratingCount={count} />
           </div>
 
-          <div className="stack-xs">
-            <div className="row-between">
-              <span className="caption" style={{ fontWeight: 600 }}>Profile completeness</span>
-              <span className="caption tabular" style={{ fontWeight: 700, color: 'var(--brand)' }}>
-                {completion}%
-              </span>
-            </div>
-            <div
-              style={{
-                height: 6,
-                width: '100%',
-                background: 'var(--surface-subtle)',
-                borderRadius: 999,
-                overflow: 'hidden',
-              }}
-            >
+          {isWorker && (
+            <div className="stack-xs">
+              <div className="row-between">
+                <span className="caption" style={{ fontWeight: 600 }}>Profile completeness</span>
+                <span className="caption tabular" style={{ fontWeight: 700, color: 'var(--brand)' }}>
+                  {completion}%
+                </span>
+              </div>
               <div
                 style={{
-                  height: '100%',
-                  width: `${completion}%`,
-                  background: 'var(--brand)',
-                  transition: 'width 0.3s ease',
+                  height: 6,
+                  width: '100%',
+                  background: 'var(--surface-subtle)',
+                  borderRadius: 999,
+                  overflow: 'hidden',
                 }}
-              />
+              >
+                <div
+                  style={{
+                    height: '100%',
+                    width: `${completion}%`,
+                    background: 'var(--brand)',
+                    transition: 'width 0.3s ease',
+                  }}
+                />
+              </div>
             </div>
-          </div>
+          )}
 
           <button type="button" className="btn btn-outline btn-full btn-sm" onClick={logout}>
             <LogOut size={15} /> Sign Out
           </button>
         </aside>
 
-        {/* Right Content: Profile Builder + Ratings */}
+        {/* Right Content: Worker Profile Builder / Admin Shortcuts + Ratings */}
         <div className="stack-md">
+          {isAdmin && (
+            <div className="card stack-md">
+              <div>
+                <h3 className="section-title">Admin Dashboard Access</h3>
+                <p className="caption">
+                  Jump directly to any workspace from your administrator account.
+                </p>
+              </div>
+              <div className="row-wrap">
+                <Link to="/admin" className="btn btn-primary btn-sm" style={{ textDecoration: 'none' }}>
+                  <Shield size={14} /> Admin Console
+                </Link>
+                <Link to="/recruiter" className="btn btn-outline btn-sm" style={{ textDecoration: 'none' }}>
+                  <Briefcase size={14} /> Recruiter Dashboard
+                </Link>
+              </div>
+            </div>
+          )}
+
+          {isWorker && (
           <div className="card stack-md">
             <div className="row-between">
               <div>
-                <h3 className="section-title">
-                  {user.role === 'worker' ? 'Work Profile' : 'Recruiter Details'}
-                </h3>
-                <p className="caption">Visible to employers when you apply (no resume needed)</p>
+                <h3 className="section-title">Work Profile</h3>
+                <p className="caption">
+                  Your profile details are shared with recruiters when you apply.
+                </p>
               </div>
               <button
                 type="button"
                 className="btn btn-outline btn-sm"
-                onClick={() => setEditing((v) => !v)}
+                onClick={handleToggleEditing}
               >
                 {editing ? (
                   <>
@@ -242,6 +339,15 @@ export function ProfilePage() {
 
             {!editing ? (
               <div className="stack-md">
+                {user.role === 'worker' && user.profileIsSample && (
+                  <div className="surface-subtle stack-xs">
+                    <span className="badge badge-warning">Sample profile data</span>
+                    <p className="caption">
+                      These are example details, not verified information. Update them before applying;
+                      recruiters will also see that they are sample data.
+                    </p>
+                  </div>
+                )}
                 <div className="stack-xs">
                   <span className="caption" style={{ fontWeight: 600 }}>Skills</span>
                   {user.skills?.length > 0 ? (
@@ -256,6 +362,32 @@ export function ProfilePage() {
                     <span className="muted">Not added yet — click Edit Profile to add skills.</span>
                   )}
                 </div>
+
+                {user.role === 'worker' && (
+                  <div className="stack-xs">
+                    <span className="caption" style={{ fontWeight: 600 }}>Resume & Links</span>
+                    {user.hasResumeFile && (
+                      <span className="caption">PDF uploaded: {user.resumeFileName}</span>
+                    )}
+                    {[
+                      ['LinkedIn', user.linkedinUrl],
+                      ['GitHub', user.githubUrl],
+                      ['Portfolio', user.portfolioUrl],
+                    ]
+                      .filter(([, url]) => url)
+                      .map(([label, url]) => (
+                        <a key={label} href={url} target="_blank" rel="noreferrer">
+                          {label}
+                        </a>
+                      ))}
+                    {!user.hasResumeFile &&
+                      !user.linkedinUrl &&
+                      !user.githubUrl &&
+                      !user.portfolioUrl && (
+                        <span className="muted">Add a resume or professional links in Edit Profile.</span>
+                      )}
+                  </div>
+                )}
 
                 <div className="grid-2" style={{ gap: 12 }}>
                   <div className="surface-subtle stack-xs">
@@ -285,6 +417,24 @@ export function ProfilePage() {
               </div>
             ) : (
               <form className="stack-md" onSubmit={handleSaveProfile}>
+                {user.role === 'worker' && user.profileIsSample && (
+                  <div className="surface-subtle stack-xs">
+                    <span className="badge badge-warning">Sample profile data</span>
+                    <p className="caption">
+                      Replace the sample details with accurate information. Your profile remains labeled
+                      as sample data until you confirm the details below.
+                    </p>
+                    <label className="row-wrap caption">
+                      <input
+                        type="checkbox"
+                        checked={profileConfirmed}
+                        onChange={(e) => setProfileConfirmed(e.target.checked)}
+                        required
+                      />
+                      I replaced the sample profile details with accurate information.
+                    </label>
+                  </div>
+                )}
                 <div className="input-group">
                   <label className="input-label" htmlFor="profile-name">
                     Full Name
@@ -327,6 +477,76 @@ export function ProfilePage() {
                     </button>
                   </div>
                 </div>
+
+                {user.role === 'worker' && (
+                  <section className="stack-sm">
+                    <h4 className="input-label">Resume & Professional Links</h4>
+                    <div className="input-group">
+                      <label className="input-label" htmlFor="profile-linkedin">LinkedIn</label>
+                      <input
+                        id="profile-linkedin"
+                        type="url"
+                        maxLength={500}
+                        className="input"
+                        placeholder="https://linkedin.com/in/..."
+                        value={linkedinUrl}
+                        onChange={(e) => setLinkedinUrl(e.target.value)}
+                      />
+                    </div>
+                    <div className="input-group">
+                      <label className="input-label" htmlFor="profile-github">GitHub</label>
+                      <input
+                        id="profile-github"
+                        type="url"
+                        maxLength={500}
+                        className="input"
+                        placeholder="https://github.com/..."
+                        value={githubUrl}
+                        onChange={(e) => setGithubUrl(e.target.value)}
+                      />
+                    </div>
+                    <div className="input-group">
+                      <label className="input-label" htmlFor="profile-portfolio">Portfolio</label>
+                      <input
+                        id="profile-portfolio"
+                        type="url"
+                        maxLength={500}
+                        className="input"
+                        placeholder="https://..."
+                        value={portfolioUrl}
+                        onChange={(e) => setPortfolioUrl(e.target.value)}
+                      />
+                    </div>
+                    <div className="input-group">
+                      <label className="input-label" htmlFor="profile-resume-file">Upload resume PDF</label>
+                      <input
+                        id="profile-resume-file"
+                        ref={resumeFileInput}
+                        type="file"
+                        accept="application/pdf,.pdf"
+                        className="input"
+                        onChange={handleResumeFileChange}
+                      />
+                      <span className="caption">
+                        {selectedResumeFile
+                          ? `Ready to upload: ${selectedResumeFile.name}`
+                          : user.resumeFileName
+                            ? `Current file: ${user.resumeFileName}`
+                            : 'PDF only, up to 5 MB.'}
+                      </span>
+                      {user.hasResumeFile && (
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          onClick={handleRemoveResume}
+                          disabled={resumeBusy || saving}
+                        >
+                          {resumeBusy ? 'Removing...' : 'Remove uploaded PDF'}
+                        </button>
+                      )}
+                    </div>
+                  </section>
+                )}
 
                 <div className="grid-2" style={{ gap: 12 }}>
                   <div className="input-group">
@@ -419,6 +639,7 @@ export function ProfilePage() {
               </form>
             )}
           </div>
+          )}
 
           {/* Ratings Received */}
           <div className="card stack-md">

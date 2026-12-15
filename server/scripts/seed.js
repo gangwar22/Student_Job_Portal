@@ -13,17 +13,18 @@ async function runSeed() {
   const ai = getActiveAiInfo();
   if (!ai.provider) {
     console.warn(
-      'WARNING: No GEMINI_API_KEY found in server/.env. ' +
-        'Sample records were saved; RAG chunks will auto-embed once GEMINI_API_KEY is added.'
+      'WARNING: No AI API key found in server/.env. ' +
+        'Sample records were saved; worker RAG chunks will be indexed after an AI key is configured.'
     );
   }
 
   console.log('\n--- Seed Complete ---');
   console.log(result);
-  console.log('\nDemo Accounts (OTP_PROVIDER=free shows OTP code on screen):');
+  console.log('\nDemo Accounts (OTP_PROVIDER=demo shows OTP code on screen):');
   console.log('  Recruiter 1: 9876543210 (Rajesh Sharma - Sharma Dhaba)');
   console.log('  Recruiter 2: 9876543211 (Priya Nair - FreshMart)');
-  console.log('  Recruiter 3: 9876543213 (Meena Patel - GreenPark Homes)');
+  console.log('  Recruiter 3: 9876543212 (Vikram Singh - Metro Logistics)');
+  console.log('  Recruiter 4: 9876543213 (Meena Patel - GreenPark Homes)');
   console.log('  Worker 1:    9123456780 (Ramesh Kumar - shortlisted Cook, 5.0 rating)');
   console.log('  Worker 2:    9123456781 (Suresh Yadav - Driver, 4.0 rating)');
   console.log('  Worker 3:    9123456782 (Anita Devi - New user, 0 ratings)');

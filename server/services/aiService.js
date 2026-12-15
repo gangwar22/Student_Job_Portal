@@ -18,7 +18,7 @@ export function getActiveAiInfo() {
   if (provider === 'gemini') {
     return {
       provider: 'gemini',
-      chatModel: process.env.GEMINI_CHAT_MODEL || 'gemini-2.5-flash',
+      chatModel: process.env.GEMINI_CHAT_MODEL || 'gemini-3.5-flash-lite',
       embeddingModel: process.env.GEMINI_EMBEDDING_MODEL || 'gemini-embedding-001',
     };
   }
@@ -132,24 +132,23 @@ function sanitizeForSpeech(text) {
     .trim();
 }
 
-async function chatWithGemini({ systemPrompt, contents, modelName }) {
+async function chatWithGemini({ systemPrompt, input, modelName }) {
   const apiKey = process.env.GEMINI_API_KEY;
   const cleanModel = modelName.replace(/^models\//, '');
-  const resp = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${cleanModel}:generateContent?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents,
-        generationConfig: {
-          temperature: 0.2,
-          maxOutputTokens: 220,
-        },
-      }),
-    }
-  );
+  const resp = await fetch('https://generativelanguage.googleapis.com/v1/interactions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey,
+      'Api-Revision': '2026-05-20',
+    },
+    body: JSON.stringify({
+      model: cleanModel,
+      system_instruction: systemPrompt,
+      input,
+      store: false,
+    }),
+  });
 
   if (!resp.ok) {
     const errText = await resp.text();
@@ -157,8 +156,27 @@ async function chatWithGemini({ systemPrompt, contents, modelName }) {
   }
 
   const data = await resp.json();
-  const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!text) {
+  if (data?.status === 'failed') {
+    const errMsg = data?.errors?.[0]?.message || 'Gemini interaction failed.';
+    throw new Error(`Gemini chat error: ${errMsg}`);
+  }
+
+  const steps = Array.isArray(data?.steps) ? data.steps : [];
+  let text = '';
+  for (let i = steps.length - 1; i >= 0; i -= 1) {
+    const step = steps[i];
+    if (step?.type !== 'model_output') {
+      if (text) break;
+      continue;
+    }
+    const stepText = (Array.isArray(step.content) ? step.content : [])
+      .filter((part) => part?.type === 'text' && typeof part.text === 'string')
+      .map((part) => part.text)
+      .join('');
+    text = stepText + text;
+  }
+
+  if (!text.trim()) {
     throw new Error('Gemini returned an empty response.');
   }
   return sanitizeForSpeech(text);
@@ -226,8 +244,25 @@ export async function generateGroundedAnswer({
     nearbyJobs.length > 0
       ? nearbyJobs
           .map(
-            (j, idx) =>
-              `[Nearby Job ${idx + 1}] ${j.typeOfWork} at ${j.address}, ${j.distanceKm} km away, pays Rs ${j.wageAmount} ${j.wageUnit.replace('_', ' ')}, timing ${j.timing}, duration ${j.duration}, recruiter ${j.recruiter?.name || 'Recruiter'} (${j.recruiter?.ratingCount > 0 ? `${j.recruiter.averageRating.toFixed(1)} stars` : 'New'}).`
+            (j, idx) => {
+              const details = [
+                j.jobSector === 'it' && `IT role: ${j.itRole || j.typeOfWork}`,
+                j.jobSector === 'it' && j.technologySkills?.length && `Technology skills: ${j.technologySkills.join(', ')}`,
+                j.jobSector === 'it' && j.requiredExperience && `Required experience: ${j.requiredExperience}`,
+                j.description && `Overview: ${j.description}`,
+                j.responsibilities && `Responsibilities: ${j.responsibilities}`,
+                j.requirements && `Requirements: ${j.requirements}`,
+                j.benefits && `Benefits: ${j.benefits}`,
+              ]
+                .filter(Boolean)
+                .join('; ');
+              const scheduleParts = [
+                j.employmentType === 'part_time' ? 'part-time' : 'full-time',
+                j.workingHoursPerDay && `${j.workingHoursPerDay} hrs/day`,
+                j.workingDaysPerWeek && `${j.workingDaysPerWeek} days/week`,
+              ].filter(Boolean);
+              return `[Nearby Job ${idx + 1}] ${j.typeOfWork} at ${j.address}, ${j.distanceKm} km away, pays Rs ${j.wageAmount} ${j.wageUnit.replace('_', ' ')}, ${scheduleParts.join(', ')}, timing ${j.timing}, duration ${j.duration}, recruiter ${j.recruiter?.name || 'Recruiter'} (${j.recruiter?.ratingCount > 0 ? `${j.recruiter.averageRating.toFixed(1)} stars` : 'New'}). ${details}`;
+            }
           )
           .join('\n')
       : 'No nearby open jobs available or location not shared.';
@@ -246,7 +281,13 @@ export async function generateGroundedAnswer({
   const safeHistory = Array.isArray(history)
     ? history
         .slice(-6)
-        .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+        .filter(
+          (m) =>
+            m &&
+            (m.role === 'user' || m.role === 'assistant') &&
+            typeof m.content === 'string' &&
+            m.content.trim().length > 0
+        )
     : [];
 
   const groundedUserTurn = [
@@ -260,14 +301,17 @@ export async function generateGroundedAnswer({
   ].join('\n');
 
   if (info.provider === 'gemini') {
-    const contents = [
+    const input = [
       ...safeHistory.map((m) => ({
-        role: m.role === 'assistant' ? 'model' : 'user',
-        parts: [{ text: m.content }],
+        type: m.role === 'assistant' ? 'model_output' : 'user_input',
+        content: [{ type: 'text', text: m.content }],
       })),
-      { role: 'user', parts: [{ text: groundedUserTurn }] },
+      {
+        type: 'user_input',
+        content: [{ type: 'text', text: groundedUserTurn }],
+      },
     ];
-    return chatWithGemini({ systemPrompt, contents, modelName: info.chatModel });
+    return chatWithGemini({ systemPrompt, input, modelName: info.chatModel });
   }
 
   const messages = [

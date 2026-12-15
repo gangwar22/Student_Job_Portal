@@ -1,5 +1,14 @@
 import mongoose from 'mongoose';
 
+const resumeFileSchema = new mongoose.Schema(
+  {
+    originalName: { type: String, required: true, maxlength: 255 },
+    contentType: { type: String, enum: ['application/pdf'], default: 'application/pdf' },
+    data: { type: Buffer, required: true, select: false },
+  },
+  { _id: false }
+);
+
 const userSchema = new mongoose.Schema(
   {
     phone: {
@@ -22,10 +31,36 @@ const userSchema = new mongoose.Schema(
       enum: ['worker', 'recruiter', 'admin'],
       immutable: true, // One phone number = one account = one role
     },
-    // Student / Worker Profile Builder fields (no email, no resume)
+    // Student / Worker Profile Builder fields
     skills: {
       type: [String],
       default: [],
+    },
+    profileIsSample: {
+      type: Boolean,
+      default: false,
+    },
+    linkedinUrl: {
+      type: String,
+      trim: true,
+      maxlength: 500,
+      default: '',
+    },
+    githubUrl: {
+      type: String,
+      trim: true,
+      maxlength: 500,
+      default: '',
+    },
+    portfolioUrl: {
+      type: String,
+      trim: true,
+      maxlength: 500,
+      default: '',
+    },
+    resumeFile: {
+      type: resumeFileSchema,
+      default: undefined,
     },
     experience: {
       type: String,

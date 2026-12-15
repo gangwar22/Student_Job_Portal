@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Briefcase,
   ChevronDown,
   ChevronUp,
   ClipboardList,
+  Download,
   Lock,
   LogOut,
   MapPin,
@@ -13,10 +15,16 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
-import { apiRequest } from '../api/client';
+import { API_BASE, apiRequest, getStoredToken } from '../api/client';
+import { JobDescription } from '../components/JobDescription';
 import { RatingBadge } from '../components/RatingBadge';
 import { useAuth } from '../context/AuthContext';
-import { formatDate, formatWage } from '../utils/locations';
+import {
+  formatDate,
+  formatEmploymentType,
+  formatJobDuration,
+  formatWage,
+} from '../utils/locations';
 
 const STATUS_BADGE = {
   open: 'badge-primary',
@@ -42,6 +50,7 @@ export function AdminDashboardPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [expandedJobId, setExpandedJobId] = useState(null);
+  const [downloadingResumeId, setDownloadingResumeId] = useState(null);
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -118,9 +127,37 @@ export function AdminDashboardPage() {
     }
   };
 
+  const handleResumeDownload = async (userId) => {
+    setDownloadingResumeId(userId);
+    setError('');
+    try {
+      const headers = {};
+      const token = getStoredToken();
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const response = await fetch(`${API_BASE}/admin/users/${userId}/resume`, { headers });
+      if (!response.ok) {
+        const responseData = await response.json().catch(() => ({}));
+        throw new Error(responseData.error || 'Unable to download this resume.');
+      }
+
+      const downloadUrl = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = downloadUrl;
+      link.download = 'worker-resume.pdf';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setDownloadingResumeId(null);
+    }
+  };
+
   if (!isAdmin) {
     return (
-      <div className="auth-page">
+      <div className="auth-page admin-shell">
         <div className="auth-card stack-lg">
           <div className="stack-xs">
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -144,7 +181,7 @@ export function AdminDashboardPage() {
                 id="admin-passkey"
                 type="password"
                 className="input"
-                placeholder="Enter passkey (default: rozgar-admin-2026)"
+                placeholder="Enter the configured admin passkey"
                 value={passkey}
                 onChange={(e) => setPasskey(e.target.value)}
                 required
@@ -205,7 +242,7 @@ export function AdminDashboardPage() {
   });
 
   return (
-    <div className="app-shell">
+    <div className="app-shell admin-shell">
       <header className="top-header">
         <div className="top-header-inner">
           <div className="brand">
@@ -219,6 +256,9 @@ export function AdminDashboardPage() {
           </div>
 
           <div className="row-wrap">
+            <Link to="/recruiter" className="btn btn-outline btn-sm" style={{ textDecoration: 'none' }}>
+              <Briefcase size={14} /> Recruiter Dashboard
+            </Link>
             <button type="button" className="btn btn-outline btn-sm" onClick={loadOverview}>
               <RefreshCw size={14} /> Refresh
             </button>
@@ -389,6 +429,8 @@ export function AdminDashboardPage() {
                     <span className="wage-display">{formatWage(job.wageAmount, job.wageUnit)}</span>
                   </div>
 
+                  <JobDescription job={job} />
+
                   <div className="row-wrap" style={{ fontSize: '0.88rem' }}>
                     <strong>Recruiter:</strong> {job.recruiter?.name || 'Unknown'} (+91 {job.recruiter?.phone || '—'})
                     <RatingBadge
@@ -405,7 +447,9 @@ export function AdminDashboardPage() {
                   </div>
 
                   <div className="caption">
-                    {job.timing} • {formatDate(job.jobDate)} • {job.duration}
+                    {job.timing} • {formatDate(job.jobDate)} •{' '}
+                    {formatEmploymentType(job.employmentType, job.workingHoursPerDay, job.workingDaysPerWeek)} •{' '}
+                    {formatJobDuration(job.duration, job.durationMonths, job.durationDays)}
                   </div>
 
                   <div className="divider" />
@@ -578,6 +622,46 @@ export function AdminDashboardPage() {
                   <div className="caption">
                     <strong>Skills:</strong> {u.skills.join(', ')}
                   </div>
+                )}
+                {u.role === 'worker' && (
+                  <>
+                    {u.profileIsSample && (
+                      <span className="badge badge-warning">Sample profile not confirmed</span>
+                    )}
+                    {u.languages?.length > 0 && (
+                      <div className="caption"><strong>Languages:</strong> {u.languages.join(', ')}</div>
+                    )}
+                    <div className="row-wrap">
+                      {[
+                        ['LinkedIn', u.linkedinUrl],
+                        ['GitHub', u.githubUrl],
+                        ['Portfolio', u.portfolioUrl],
+                      ]
+                        .filter(([, url]) => url)
+                        .map(([label, url]) => (
+                          <a
+                            key={label}
+                            className="btn btn-outline btn-sm"
+                            href={url}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            {label}
+                          </a>
+                        ))}
+                      {u.resumeFile?.originalName && (
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          disabled={downloadingResumeId === u._id}
+                          onClick={() => handleResumeDownload(u._id)}
+                        >
+                          <Download size={14} />
+                          {downloadingResumeId === u._id ? 'Downloading...' : 'Download PDF resume'}
+                        </button>
+                      )}
+                    </div>
+                  </>
                 )}
                 {u.bio && <p className="muted" style={{ fontSize: '0.84rem' }}>&ldquo;{u.bio}&rdquo;</p>}
               </div>

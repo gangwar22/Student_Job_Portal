@@ -8,6 +8,7 @@ import { getActiveAiInfo } from './aiService.js';
 import {
   indexApplicationChunk,
   indexCompletedJobChunk,
+  indexProfileChunk,
   indexRatingChunk,
 } from './ragService.js';
 
@@ -64,10 +65,54 @@ export async function seedDatabase({ forceReset = false } = {}) {
   ]);
 
   const [ramesh, suresh, anita, deepak] = await User.create([
-    { phone: '9123456780', name: 'Ramesh Kumar', role: 'worker' },
-    { phone: '9123456781', name: 'Suresh Yadav', role: 'worker' },
-    { phone: '9123456782', name: 'Anita Devi', role: 'worker' },
-    { phone: '9123456783', name: 'Deepak Verma', role: 'worker' },
+    {
+      phone: '9123456780',
+      name: 'Ramesh Kumar',
+      role: 'worker',
+      skills: ['Cook', 'Helper'],
+      experience: '1-2 years',
+      preferredArea: 'Indiranagar, Bengaluru',
+      availability: 'Full-time',
+      languages: ['Hindi', 'Kannada'],
+      bio: 'Sample profile details — replace these with your own information.',
+      profileIsSample: true,
+    },
+    {
+      phone: '9123456781',
+      name: 'Suresh Yadav',
+      role: 'worker',
+      skills: ['Driver'],
+      experience: '3-5 years',
+      preferredArea: 'Indiranagar, Bengaluru',
+      availability: 'Full-time',
+      languages: ['Hindi'],
+      bio: 'Sample profile details — replace these with your own information.',
+      profileIsSample: true,
+    },
+    {
+      phone: '9123456782',
+      name: 'Anita Devi',
+      role: 'worker',
+      skills: ['Cleaner', 'Helper'],
+      experience: 'Fresher',
+      preferredArea: 'Indiranagar, Bengaluru',
+      availability: 'Part-time',
+      languages: ['Hindi', 'English'],
+      bio: 'Sample profile details — replace these with your own information.',
+      profileIsSample: true,
+    },
+    {
+      phone: '9123456783',
+      name: 'Deepak Verma',
+      role: 'worker',
+      skills: ['Delivery', 'Driver'],
+      experience: '1-2 years',
+      preferredArea: 'Indiranagar, Bengaluru',
+      availability: 'Full-time',
+      languages: ['Hindi', 'English'],
+      bio: 'Sample profile details — replace these with your own information.',
+      profileIsSample: true,
+    },
   ]);
 
   // Center demo coordinates: Indiranagar, Bengaluru (12.9716, 77.6412)
@@ -89,8 +134,8 @@ export async function seedDatabase({ forceReset = false } = {}) {
       description: 'Need an experienced South & North Indian breakfast and lunch cook.',
       address: '100 Feet Road, Indiranagar, Bengaluru',
       location: { type: 'Point', coordinates: [77.6408, 12.9784] }, // ~0.8 km
-      wageAmount: 750,
-      wageUnit: 'per_day',
+      wageAmount: 18000,
+      wageUnit: 'per_month',
       timing: '7 AM - 3 PM',
       jobDate: futureDate(1),
       duration: '15 days',
@@ -102,8 +147,8 @@ export async function seedDatabase({ forceReset = false } = {}) {
       description: 'Night shift gate security for grocery store & warehouse.',
       address: 'Domlur Layout, Bengaluru',
       location: { type: 'Point', coordinates: [77.6387, 12.961] }, // ~1.2 km
-      wageAmount: 650,
-      wageUnit: 'per_day',
+      wageAmount: 20000,
+      wageUnit: 'per_month',
       timing: '8 PM - 6 AM',
       jobDate: futureDate(1),
       duration: '1 month',
@@ -115,8 +160,8 @@ export async function seedDatabase({ forceReset = false } = {}) {
       description: 'Loading, unloading, and shelving grocery stock.',
       address: 'Ulsoor Lake Road, Bengaluru',
       location: { type: 'Point', coordinates: [77.622, 12.979] }, // ~2.2 km
-      wageAmount: 550,
-      wageUnit: 'per_day',
+      wageAmount: 16000,
+      wageUnit: 'per_month',
       timing: '9 AM - 6 PM',
       jobDate: futureDate(2),
       duration: '5 days',
@@ -128,8 +173,8 @@ export async function seedDatabase({ forceReset = false } = {}) {
       description: 'Lunch tiffin parcel delivery within 3 km (cycle or scooter).',
       address: '12th Main, HAL 2nd Stage, Indiranagar',
       location: { type: 'Point', coordinates: [77.646, 12.968] }, // ~0.6 km
-      wageAmount: 600,
-      wageUnit: 'per_day',
+      wageAmount: 17000,
+      wageUnit: 'per_month',
       timing: '11 AM - 4 PM',
       jobDate: futureDate(1),
       duration: '10 days',
@@ -141,8 +186,8 @@ export async function seedDatabase({ forceReset = false } = {}) {
       description: 'Fix 3 ceiling fans and kitchen switchboard wiring.',
       address: 'Cambridge Layout, Halasuru, Bengaluru',
       location: { type: 'Point', coordinates: [77.6295, 12.9692] }, // ~1.3 km
-      wageAmount: 900,
-      wageUnit: 'per_job',
+      wageAmount: 25000,
+      wageUnit: 'per_month',
       timing: '10 AM - 2 PM',
       jobDate: futureDate(2),
       duration: '1 day',
@@ -154,8 +199,8 @@ export async function seedDatabase({ forceReset = false } = {}) {
       description: 'Deep cleaning office floor (appears at 6+ km radius, hidden at 5 km).',
       address: 'Koramangala 4th Block, Bengaluru',
       location: { type: 'Point', coordinates: [77.6245, 12.9279] }, // ~5.2 km
-      wageAmount: 800,
-      wageUnit: 'per_job',
+      wageAmount: 15000,
+      wageUnit: 'per_month',
       timing: '10 AM - 4 PM',
       jobDate: futureDate(3),
       duration: '1 day',
@@ -167,8 +212,8 @@ export async function seedDatabase({ forceReset = false } = {}) {
       description: 'Tempo delivery driver across Whitefield industrial area.',
       address: 'ITPL Main Road, Whitefield, Bengaluru',
       location: { type: 'Point', coordinates: [77.7499, 12.9698] }, // ~11.8 km
-      wageAmount: 1100,
-      wageUnit: 'per_day',
+      wageAmount: 22000,
+      wageUnit: 'per_month',
       timing: '8 AM - 7 PM',
       jobDate: futureDate(2),
       duration: '10 days',
@@ -180,8 +225,8 @@ export async function seedDatabase({ forceReset = false } = {}) {
       description: 'Bathroom pipeline repair at GreenPark Apartments.',
       address: 'CMH Road, Indiranagar, Bengaluru',
       location: { type: 'Point', coordinates: [77.643, 12.978] },
-      wageAmount: 850,
-      wageUnit: 'per_job',
+      wageAmount: 24000,
+      wageUnit: 'per_month',
       timing: '10 AM - 1 PM',
       jobDate: futureDate(0),
       duration: '1 day',
@@ -193,8 +238,8 @@ export async function seedDatabase({ forceReset = false } = {}) {
       description: 'Evening kitchen helper and tandoor prep.',
       address: '12th Main, Indiranagar, Bengaluru',
       location: { type: 'Point', coordinates: [77.644, 12.972] },
-      wageAmount: 600,
-      wageUnit: 'per_day',
+      wageAmount: 18000,
+      wageUnit: 'per_month',
       timing: '4 PM - 11 PM',
       jobDate: pastDate(10),
       duration: '7 days',
@@ -206,8 +251,8 @@ export async function seedDatabase({ forceReset = false } = {}) {
       description: 'Local parcel van delivery in central Bengaluru.',
       address: 'MG Road, Bengaluru',
       location: { type: 'Point', coordinates: [77.6066, 12.9756] },
-      wageAmount: 900,
-      wageUnit: 'per_day',
+      wageAmount: 22000,
+      wageUnit: 'per_month',
       timing: '9 AM - 6 PM',
       jobDate: pastDate(6),
       duration: '5 days',
@@ -273,6 +318,9 @@ export async function seedDatabase({ forceReset = false } = {}) {
   let chunkCount = 0;
   if (ai.provider) {
     try {
+      for (const worker of [ramesh, suresh, anita, deepak]) {
+        await indexProfileChunk(worker._id);
+      }
       for (const app of apps) {
         await indexApplicationChunk(app._id);
         if (app.status === 'completed') {

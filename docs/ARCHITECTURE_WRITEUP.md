@@ -6,7 +6,7 @@
 
 The pipeline was designed around four strict requirements:
 1. **Strict per-user data isolation** enforced from the JWT (`req.user.userId`), never from the request body.
-2. **Index-on-write freshness** so every application status update, job completion, or new rating updates the corresponding vector chunk immediately.
+2. **Fresh records** through write-path chunk upserts, plus JWT-scoped reconciliation before retrieval to repair missing or stale chunks after transient failures.
 3. **Low end-to-end latency (~1–3 seconds server-side)** suitable for conversational voice UX.
 4. **Transparent retrieval observability** so every answer exposes the exact chunks retrieved, their scores, and why they were chosen.
 
@@ -14,9 +14,9 @@ The pipeline was designed around four strict requirements:
 
 ## 2. Embedding Model Selection
 
-- **Selected Model:** Google Gemini `text-embedding-004` (768 dimensions, with automatic fallback to `gemini-embedding-001`; or OpenAI `text-embedding-3-small` at 1536 dimensions when configured via `AI_PROVIDER=openai`).
+- **Selected Model:** Google Gemini `gemini-embedding-001` requested at 768 dimensions (the default); or OpenAI `text-embedding-3-small` at 1536 dimensions when configured via `AI_PROVIDER=openai`.
 - **Why this model:**
-  - **Compact dimensionality (768 floats):** Lower memory footprint in MongoDB Atlas and faster cosine similarity computation compared to 1536/3072-dim models, while retaining strong semantic accuracy on short English and Indian-context entity strings (e.g., `"Cook"`, `"Sharma Dhaba"`, `"shortlisted"`, `"Rs 600 per day"`).
+  - **Compact dimensionality (768 floats):** Lower memory footprint in MongoDB Atlas and faster cosine similarity computation compared to 1536/3072-dim models, while retaining strong semantic accuracy on short English and Indian-context entity strings (e.g., `"Cook"`, `"Sharma Dhaba"`, `"shortlisted"`, `"Rs 18,000 per month"`).
   - **Semantic matching across colloquial phrasing:** Workers rarely speak exact database field names. When a worker asks *"Did the hotel owner pick me?"* or *"How did my last interview go?"*, dense embeddings map those queries close to `"Applied to Cook job at Sharma Dhaba... Application status: shortlisted."` even without exact keyword overlap.
 
 ---
@@ -29,6 +29,8 @@ The pipeline was designed around four strict requirements:
   - **Pre-filtered vector search (`filter: { userId }`):** Atlas `$vectorSearch` applies the `userId` equality filter *before* ANN graph traversal/scoring. This guarantees mathematically that another worker's chunk can never enter the candidate pool—even if their record has higher semantic similarity to the query.
   - **Upsert-by-source-record:** Each `Chunk` carries a unique compound index `{ userId: 1, sourceType: 1, sourceId: 1 }`. When an application changes from `applied` to `shortlisted` or `hired`, `ragService.indexApplicationChunk` overwrites that exact chunk and re-embeds it, preventing stale status duplicates.
   - **Why chunk per record as one short sentence:** A worker's application, rating, or completed job naturally forms one atomic semantic fact (25–45 tokens). Splitting at the record boundary avoids arbitrary token-window cuts and ensures each retrieved chunk is self-contained and unambiguous for the LLM.
+  - **Repair after transient failures:** Chunks carry a schema version. Before retrieval, a JWT-scoped reconciliation checks the worker's profile, applications, ratings, and completed jobs, then re-embeds only missing or stale chunks.
+  - **Current rating context:** The worker profile chunk includes the latest average rating and count, so later ratings do not leave older rating chunks with stale aggregate values.
 
 ---
 
@@ -50,10 +52,10 @@ The pipeline was designed around four strict requirements:
 
 ## 5. LLM & Voice Pipeline Selection
 
-- **Selected LLM:** **Gemini 2.5 Flash** (default, or `gpt-4o-mini` via `AI_PROVIDER=openai`) at `temperature = 0.2` and `maxOutputTokens = 220`.
-- **Why Gemini Flash / GPT-4o-mini:**
+- **Selected LLM:** **Gemini 3.5 Flash-Lite** (default via the Interactions API, or `gpt-4o-mini` via `AI_PROVIDER=openai`).
+- **Why Gemini Flash-Lite / GPT-4o-mini:**
   - Voice assistants require fast time-to-first-audio. Flash-class models generate grounded 1–3 sentence responses in ~400–800 ms at minimal per-query cost.
-  - Low temperature (`0.2`) plus strict system instructions (`"Answer ONLY using WORKER RECORDS and NEARBY OPEN JOBS... If missing, say 'I could not find that in your records.' Output 1 to 3 plain-text sentences with no markdown."`) prevents hallucinations and produces clean spoken prose.
+  - Strict system instructions (`"Answer ONLY using WORKER RECORDS and NEARBY OPEN JOBS... If missing, say 'I could not find that in your records.' Output 1 to 3 plain-text sentences with no markdown."`) prevent hallucinations and produce clean spoken prose.
 - **Voice Loop (`speech-to-speech` + `onnxruntime-web`):**
   - **STT:** Browser Web Speech (`useSpeechToText`, `en-IN` locale, silence auto-stop) captures the worker's spoken query with live interim captions.
   - **TTS:** Local Piper neural TTS (`useTextToSpeech`, ONNX Runtime WASM cached in browser) speaks the plain-text reply immediately without round-tripping audio files to the server.

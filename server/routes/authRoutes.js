@@ -1,7 +1,9 @@
 import express from 'express';
+import multer from 'multer';
 import { User } from '../models/User.js';
 import {
   authenticate,
+  requireRole,
   signAuthToken,
   signSignupToken,
   verifySignupToken,
@@ -10,6 +12,51 @@ import { isValidIndianPhone, sendOtp, verifyOtp } from '../services/otpService.j
 import { indexProfileChunk } from '../services/ragService.js';
 
 const router = express.Router();
+const resumeUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+}).single('resume');
+
+const PROFILE_LINK_FIELDS = {
+  linkedinUrl: 'LinkedIn',
+  githubUrl: 'GitHub',
+  portfolioUrl: 'Portfolio',
+};
+
+const SAMPLE_WORKER_PROFILE = {
+  skills: ['Cook', 'Helper'],
+  experience: 'Fresher',
+  preferredArea: 'Indiranagar, Bengaluru',
+  availability: 'Full-time',
+  languages: ['Hindi', 'English'],
+  bio: 'Sample profile details — replace these with your own information.',
+  profileIsSample: true,
+};
+
+function validateProfileUrl(value) {
+  const clean = String(value || '').trim();
+  if (!clean) return '';
+  if (clean.length > 500) return null;
+
+  try {
+    const url = new URL(clean);
+    if (!['http:', 'https:'].includes(url.protocol)) return null;
+  } catch {
+    return null;
+  }
+  return clean;
+}
+
+function handleResumeUpload(req, res, next) {
+  resumeUpload(req, res, (err) => {
+    if (!err) return next();
+    const message =
+      err.code === 'LIMIT_FILE_SIZE'
+        ? 'Resume PDF must be 5 MB or smaller.'
+        : err.message || 'Resume upload failed.';
+    return res.status(400).json({ error: message });
+  });
+}
 
 function computeProfileCompletion(user) {
   let score = 20; // name + phone + role
@@ -29,6 +76,16 @@ export function serializeUser(user) {
     name: user.name,
     role: user.role,
     skills: user.skills || [],
+    profileIsSample: Boolean(user.profileIsSample),
+    ...(user.role === 'worker'
+      ? {
+          linkedinUrl: user.linkedinUrl || '',
+          githubUrl: user.githubUrl || '',
+          portfolioUrl: user.portfolioUrl || '',
+          hasResumeFile: Boolean(user.resumeFile?.originalName),
+          resumeFileName: user.resumeFile?.originalName || '',
+        }
+      : {}),
     experience: user.experience || '',
     preferredArea: user.preferredArea || '',
     availability: user.availability || '',
@@ -150,6 +207,7 @@ router.post('/complete-signup', async (req, res, next) => {
       phone,
       name: cleanName,
       role,
+      ...(role === 'worker' ? SAMPLE_WORKER_PROFILE : {}),
     });
 
     const token = signAuthToken(user);
@@ -180,13 +238,31 @@ router.get('/me', authenticate, async (req, res, next) => {
 
 /**
  * PUT /api/auth/profile
- * Update the logged-in user's profile (skills, experience, preferred area, availability, languages, bio).
+ * Update the logged-in user's profile and worker links.
  */
 router.put('/profile', authenticate, async (req, res, next) => {
   try {
     const user = await User.findById(req.user.userId);
     if (!user) {
       return res.status(404).json({ error: 'User not found.' });
+    }
+
+    const hasProfileLinks = Object.keys(PROFILE_LINK_FIELDS).some(
+      (field) => req.body[field] !== undefined
+    );
+    if (hasProfileLinks && user.role !== 'worker') {
+      return res.status(403).json({ error: 'Only workers can update worker profile links.' });
+    }
+
+    for (const [field, label] of Object.entries(PROFILE_LINK_FIELDS)) {
+      if (req.body[field] === undefined) continue;
+      const clean = validateProfileUrl(req.body[field]);
+      if (clean === null) {
+        return res.status(400).json({
+          error: `${label} must be a valid HTTP or HTTPS URL (maximum 500 characters).`,
+        });
+      }
+      user[field] = clean;
     }
 
     if (req.body.name !== undefined) {
@@ -221,16 +297,83 @@ router.put('/profile', authenticate, async (req, res, next) => {
     if (req.body.bio !== undefined) {
       user.bio = String(req.body.bio).trim().slice(0, 300);
     }
+    if (
+      user.role === 'worker' &&
+      req.body.confirmRealProfile === true &&
+      ['skills', 'experience', 'preferredArea', 'availability', 'languages', 'bio'].every(
+        (field) => req.body[field] !== undefined
+      )
+    ) {
+      user.profileIsSample = false;
+    }
 
     await user.save();
 
-    try {
-      await indexProfileChunk(user._id);
-    } catch (ragErr) {
-      console.warn('[RAG] Profile chunk indexing skipped:', ragErr.message);
+    if (user.role === 'worker') {
+      try {
+        await indexProfileChunk(user._id);
+      } catch (ragErr) {
+        console.warn('[RAG] Profile chunk indexing skipped:', ragErr.message);
+      }
     }
 
     res.json({ user: serializeUser(user) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put(
+  '/profile/resume',
+  authenticate,
+  requireRole('worker'),
+  handleResumeUpload,
+  async (req, res, next) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ error: 'Choose a PDF resume to upload.' });
+      }
+      if (
+        req.file.mimetype !== 'application/pdf' ||
+        req.file.buffer.subarray(0, 5).toString('ascii') !== '%PDF-'
+      ) {
+        return res.status(400).json({ error: 'Resume must be a valid PDF file.' });
+      }
+
+      const user = await User.findById(req.user.userId);
+      if (!user) {
+        return res.status(404).json({ error: 'User not found.' });
+      }
+
+      const originalName = req.file.originalname
+        .replace(/[\\/\0-\x1f\x7f]/g, '')
+        .slice(0, 255);
+      user.resumeFile = {
+        originalName: originalName || 'resume.pdf',
+        contentType: 'application/pdf',
+        data: req.file.buffer,
+      };
+      await user.save();
+
+      res.json({
+        hasResumeFile: true,
+        resumeFileName: user.resumeFile.originalName,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.delete('/profile/resume', authenticate, requireRole('worker'), async (req, res, next) => {
+  try {
+    const user = await User.findById(req.user.userId);
+    if (!user) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+    user.resumeFile = undefined;
+    await user.save();
+    res.json({ hasResumeFile: false, resumeFileName: '' });
   } catch (err) {
     next(err);
   }

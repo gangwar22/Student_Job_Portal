@@ -16,7 +16,10 @@ const router = express.Router();
 router.post('/login', async (req, res, next) => {
   try {
     const passkey = String(req.body.passkey || '').trim();
-    const expected = process.env.ADMIN_PASSKEY || 'rozgar-admin-2026';
+    const expected = String(process.env.ADMIN_PASSKEY || '').trim();
+    if (!expected) {
+      return res.status(503).json({ error: 'Admin access is not configured.' });
+    }
 
     if (!passkey || passkey !== expected) {
       return res.status(401).json({ error: 'Invalid admin passkey.' });
@@ -66,7 +69,8 @@ router.get('/overview', authenticate, requireRole('admin'), async (req, res, nex
         .sort({ updatedAt: -1 })
         .populate({
           path: 'job',
-          select: 'typeOfWork address location wageAmount wageUnit timing duration status recruiter',
+          select:
+            'typeOfWork jobSector itRole technologySkills requiredExperience description responsibilities requirements benefits address location wageAmount wageUnit employmentType workingHoursPerDay workingDaysPerWeek timing duration durationMonths durationDays status recruiter',
           populate: { path: 'recruiter', select: 'name phone' },
         })
         .populate(
@@ -145,6 +149,32 @@ router.get('/overview', authenticate, requireRole('admin'), async (req, res, nex
   }
 });
 
+router.get('/users/:id/resume', authenticate, requireRole('admin'), async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid user ID.' });
+    }
+
+    const user = await User.findOne({ _id: req.params.id, role: 'worker' })
+      .select('+resumeFile.data');
+    const resumeData = user?.resumeFile?.data;
+    if (!resumeData?.length) {
+      return res.status(404).json({ error: 'This worker has not uploaded a PDF resume.' });
+    }
+
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Length': String(resumeData.length),
+      'Content-Disposition': 'attachment; filename="worker-resume.pdf"',
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    return res.send(resumeData);
+  } catch (err) {
+    next(err);
+  }
+});
+
 /**
  * PATCH /api/admin/jobs/:id/status
  * Admin can update any job status (open, in_progress, completed, closed).
@@ -176,8 +206,8 @@ router.patch('/jobs/:id/status', authenticate, requireRole('admin'), async (req,
         try {
           await indexApplicationChunk(app._id);
           await indexCompletedJobChunk(job._id, app.worker);
-        } catch {
-          // Ignore if AI key not configured
+        } catch (ragErr) {
+          console.warn('[RAG] Admin job completion indexing failed:', ragErr.message);
         }
       }
     }
@@ -227,6 +257,7 @@ router.patch(
         return res.status(404).json({ error: 'Application not found.' });
       }
       app.status = status;
+      if (status !== 'rejected') app.rejectionFeedback = '';
       await app.save();
 
       if (status === 'hired' && app.job && app.job.status === 'open') {
@@ -236,8 +267,8 @@ router.patch(
 
       try {
         await indexApplicationChunk(app._id);
-      } catch {
-        // Ignore if AI key not configured
+      } catch (ragErr) {
+        console.warn('[RAG] Admin application indexing failed:', ragErr.message);
       }
 
       res.json({ application: app });

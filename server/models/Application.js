@@ -27,6 +27,12 @@ const applicationSchema = new mongoose.Schema(
       enum: APPLICATION_STATUSES,
       default: 'applied',
     },
+    rejectionFeedback: {
+      type: String,
+      trim: true,
+      maxlength: 500,
+      default: '',
+    },
   },
   { timestamps: true }
 );

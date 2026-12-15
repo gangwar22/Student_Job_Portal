@@ -16,7 +16,13 @@ import {
 } from 'speech-to-speech';
 import { cleanTextForTTS } from 'speech-to-speech/tts';
 import { apiRequest } from '../api/client';
+import { JobDescription } from '../components/JobDescription';
 import { useAuth } from '../context/AuthContext';
+import {
+  formatEmploymentType,
+  formatJobDuration,
+  formatWage,
+} from '../utils/locations';
 
 const SAMPLE_QUESTIONS = [
   'What jobs are near me?',
@@ -447,7 +453,10 @@ export function AskRozgarPage({ coords }) {
                 <strong style={{ fontSize: '0.82rem' }}>Nearby Open Jobs Context:</strong>
                 {latestDebug.nearbyJobsUsed.map((j) => (
                   <div key={j.id} className="caption">
-                    • {j.typeOfWork} at {j.address} ({j.distanceKm} km, ₹{j.wageAmount})
+                    • {j.typeOfWork} at {j.address} ({j.distanceKm} km,{' '}
+                    {formatWage(j.wageAmount, j.wageUnit)}, {formatEmploymentType(j.employmentType, j.workingHoursPerDay, j.workingDaysPerWeek)},{' '}
+                    {formatJobDuration(j.duration, j.durationMonths, j.durationDays)})
+                    <JobDescription job={j} />
                   </div>
                 ))}
               </div>

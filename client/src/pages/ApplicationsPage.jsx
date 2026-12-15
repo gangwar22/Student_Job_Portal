@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Clock, MapPin, Star } from 'lucide-react';
 import { apiRequest } from '../api/client';
+import { JobDescription } from '../components/JobDescription';
 import { RateUserModal } from '../components/RateUserModal';
 import { RatingBadge } from '../components/RatingBadge';
-import { formatDate } from '../utils/locations';
+import {
+  formatDate,
+  formatEmploymentType,
+  formatJobDuration,
+  formatWageUnit,
+} from '../utils/locations';
 
 const STATUS_CLASS = {
   applied: 'badge-neutral',
@@ -68,6 +74,9 @@ export function ApplicationsPage() {
                   <div className="row-between" style={{ alignItems: 'flex-start' }}>
                     <div className="row-wrap">
                       <h2 style={{ fontSize: '1.05rem', fontWeight: 700 }}>{job.typeOfWork}</h2>
+                      {job.jobSector === 'it' && (
+                        <span className="badge badge-accent">IT &amp; Technology</span>
+                      )}
                       <span className={`badge ${STATUS_CLASS[app.status] || 'badge-neutral'}`}>
                         {app.status}
                       </span>
@@ -75,21 +84,40 @@ export function ApplicationsPage() {
                     <div style={{ textAlign: 'right' }}>
                       <div className="wage-display">₹{job.wageAmount}</div>
                       <div className="wage-unit">
-                        {job.wageUnit === 'per_hour'
-                          ? 'per hour'
-                          : job.wageUnit === 'per_job'
-                          ? 'per job'
-                          : 'per day'}
+                        {formatWageUnit(job.wageUnit)}
                       </div>
                     </div>
                   </div>
+
+                  <JobDescription job={job} />
+
+                  {app.status === 'rejected' && (
+                    <div
+                      className="surface-subtle stack-xs"
+                      role="status"
+                      style={{
+                        borderLeft: '4px solid var(--danger)',
+                        padding: '12px 14px',
+                        borderRadius: 'var(--radius-sm)',
+                      }}
+                    >
+                      <strong>Application rejected</strong>
+                      {app.rejectionFeedback ? (
+                        <p className="muted">
+                          Recruiter feedback: {app.rejectionFeedback}
+                        </p>
+                      ) : (
+                        <p className="muted">The recruiter did not leave feedback.</p>
+                      )}
+                    </div>
+                  )}
 
                   <div className="stack-xs" style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <MapPin size={14} color="var(--ink-muted)" /> {job.address}
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <Clock size={14} color="var(--ink-muted)" /> {job.timing} • {formatDate(job.jobDate)} • {job.duration}
+                      <Clock size={14} color="var(--ink-muted)" /> {job.timing} • {formatDate(job.jobDate)} • {formatEmploymentType(job.employmentType, job.workingHoursPerDay, job.workingDaysPerWeek)} • {formatJobDuration(job.duration, job.durationMonths, job.durationDays)}
                     </div>
                   </div>
                 </div>

@@ -1,5 +1,12 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, Briefcase, HardHat, ShieldCheck } from 'lucide-react';
+import {
+  ArrowRight,
+  Briefcase,
+  HardHat,
+  MapPin,
+  Mic,
+  ShieldCheck,
+} from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 
@@ -103,45 +110,89 @@ export function LoginPage() {
 
   return (
     <div className="auth-page">
-      <div className="auth-card stack-lg">
-        {/* Brand Header */}
-        <div className="stack-xs">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+      <div className="auth-layout">
+        <section className="auth-story" aria-label="About Rozgar">
+          <div className="auth-story-brand">
             <div className="brand-mark">R</div>
-            <span className="brand-name" style={{ fontSize: '1.25rem' }}>Rozgar</span>
-          </div>
-          <h1 className="page-title" style={{ marginTop: 6 }}>
-            {step === 'phone'
-              ? 'Sign in with your phone'
-              : step === 'otp'
-              ? 'Enter verification code'
-              : 'Complete your account'}
-          </h1>
-          <p className="muted">
-            {step === 'phone'
-              ? 'No email or resume required. Just your 10-digit mobile number.'
-              : step === 'otp'
-              ? `We sent a 6-digit code to +91 ${phone}.`
-              : 'Choose how you want to use Rozgar.'}
-          </p>
-        </div>
-
-        {/* Clean Progress Bar */}
-        <div className="step-bar">
-          {['1. Mobile', '2. Verify', '3. Account'].map((label, idx) => (
-            <div
-              key={label}
-              className={`step-item ${
-                idx === stepIndex ? 'active' : idx < stepIndex ? 'done' : ''
-              }`}
-            >
-              <div className="step-track" />
-              <span>{label}</span>
+            <div>
+              <div className="brand-name">Rozgar</div>
+              <div className="brand-tag">Local work. Real opportunity.</div>
             </div>
-          ))}
-        </div>
+          </div>
 
-        {step === 'phone' && (
+          <div className="auth-story-copy">
+            <span className="auth-story-kicker">
+              <span className="auth-story-kicker-dot" />
+              A more human way to work
+            </span>
+            <h2>Good work should be <em>closer.</em></h2>
+            <p>
+              Find opportunities nearby, keep every application in view, and
+              build trust through the work you do.
+            </p>
+
+            <div className="auth-story-features">
+              <div className="auth-story-feature">
+                <span className="auth-story-feature-icon"><MapPin size={17} /></span>
+                <span><strong>Local opportunities</strong><small>Work matched to your area</small></span>
+              </div>
+              <div className="auth-story-feature">
+                <span className="auth-story-feature-icon"><ShieldCheck size={17} /></span>
+                <span><strong>Trust that travels</strong><small>Ratings after work is complete</small></span>
+              </div>
+              <div className="auth-story-feature">
+                <span className="auth-story-feature-icon"><Mic size={17} /></span>
+                <span><strong>Help when you need it</strong><small>Ask Rozgar about your work</small></span>
+              </div>
+            </div>
+
+            <div className="auth-story-footer">
+              <span>Made for people, not paperwork.</span>
+              <span>India <span aria-hidden="true">·</span> Local hiring</span>
+            </div>
+          </div>
+          <div className="auth-story-orbit auth-story-orbit-one" />
+          <div className="auth-story-orbit auth-story-orbit-two" />
+        </section>
+
+        <div className="auth-card stack-lg">
+          <div className="auth-mobile-brand">
+            <div className="brand-mark">R</div>
+            <span className="brand-name">Rozgar</span>
+          </div>
+          <div className="stack-xs">
+            <span className="auth-card-kicker">Welcome to Rozgar</span>
+            <h1 className="page-title">
+              {step === 'phone'
+                ? 'Sign in with your phone'
+                : step === 'otp'
+                  ? 'Enter verification code'
+                  : 'Complete your account'}
+            </h1>
+            <p className="muted">
+              {step === 'phone'
+                ? 'No email required. Add an optional resume and professional links to your profile.'
+                : step === 'otp'
+                  ? `We sent a 6-digit code to +91 ${phone}.`
+                  : 'Choose how you want to use Rozgar.'}
+            </p>
+          </div>
+
+          <div className="step-bar" aria-label={`Step ${stepIndex + 1} of 3`}>
+            {['1. Mobile', '2. Verify', '3. Account'].map((label, idx) => (
+              <div
+                key={label}
+                className={`step-item ${
+                  idx === stepIndex ? 'active' : idx < stepIndex ? 'done' : ''
+                }`}
+              >
+                <div className="step-track" />
+                <span>{label}</span>
+              </div>
+            ))}
+          </div>
+
+          {step === 'phone' && (
           <form className="stack-md" onSubmit={handleSendOtp}>
             <div className="input-group">
               <label className="input-label" htmlFor="phone-input">
@@ -208,9 +259,9 @@ export function LoginPage() {
               </div>
             </details>
           </form>
-        )}
+          )}
 
-        {step === 'otp' && (
+          {step === 'otp' && (
           <form className="stack-md" onSubmit={handleVerifyOtp}>
             {devOtpHint ? (
               <div className="alert alert-info">
@@ -275,9 +326,9 @@ export function LoginPage() {
               </button>
             </div>
           </form>
-        )}
+          )}
 
-        {step === 'signup' && (
+          {step === 'signup' && (
           <form className="stack-md" onSubmit={handleCompleteSignup}>
             <div className="input-group">
               <span className="input-label">Select your role</span>
@@ -339,7 +390,8 @@ export function LoginPage() {
               {loading ? 'Creating account...' : 'Create Account'}
             </button>
           </form>
-        )}
+          )}
+        </div>
       </div>
     </div>
   );

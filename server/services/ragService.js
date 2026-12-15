@@ -6,10 +6,27 @@ import { Rating } from '../models/Rating.js';
 import { User } from '../models/User.js';
 import { embedText } from './aiService.js';
 
+const RAG_CHUNK_SCHEMA_VERSION = 2;
+
 function formatWageUnit(unit) {
   if (unit === 'per_hour') return 'per hour';
   if (unit === 'per_job') return 'per job';
+  if (unit === 'per_month') return 'per month';
+  if (unit === 'per_year') return 'per year';
   return 'per day';
+}
+
+function formatJobDetails(job) {
+  const sections = [
+    job.jobSector === 'it' && `IT role: ${job.itRole || job.typeOfWork}`,
+    job.jobSector === 'it' && job.technologySkills?.length && `Technology skills: ${job.technologySkills.join(', ')}`,
+    job.jobSector === 'it' && job.requiredExperience && `Required experience: ${job.requiredExperience}`,
+    job.description && `Overview: ${job.description}`,
+    job.responsibilities && `Responsibilities: ${job.responsibilities}`,
+    job.requirements && `Requirements: ${job.requirements}`,
+    job.benefits && `Benefits: ${job.benefits}`,
+  ].filter(Boolean);
+  return sections.length ? ` Job details: ${sections.join('; ')}.` : '';
 }
 
 function formatDateShort(date) {
@@ -51,7 +68,7 @@ async function upsertChunk({ userId, sourceType, sourceId, text, metadata = {} }
         sourceId,
         text,
         embedding,
-        metadata,
+        metadata: { ...metadata, schemaVersion: RAG_CHUNK_SCHEMA_VERSION },
       },
     },
     { upsert: true, new: true }
@@ -75,7 +92,13 @@ export async function indexApplicationChunk(applicationId) {
   const job = app.job;
   const recruiterName = job.recruiter?.name || 'a recruiter';
   const dateStr = formatDateShort(job.jobDate);
-  const text = `Applied to ${job.typeOfWork} job at ${job.address} with ${recruiterName}, Rs ${job.wageAmount} ${formatWageUnit(job.wageUnit)}. Timing: ${job.timing}${dateStr ? ` on ${dateStr}` : ''}, Duration: ${job.duration}. Application status: ${app.status}.`;
+  const feedback = app.rejectionFeedback ? ` Recruiter feedback: ${app.rejectionFeedback}.` : '';
+  const scheduleInfo = [
+    job.employmentType === 'part_time' ? 'part-time' : 'full-time',
+    job.workingHoursPerDay && `${job.workingHoursPerDay} hrs/day`,
+    job.workingDaysPerWeek && `${job.workingDaysPerWeek} days/week`,
+  ].filter(Boolean).join(', ');
+  const text = `Applied to ${job.typeOfWork} job at ${job.address} with ${recruiterName}, Rs ${job.wageAmount} ${formatWageUnit(job.wageUnit)}. Employment: ${scheduleInfo}. Timing: ${job.timing}${dateStr ? ` on ${dateStr}` : ''}, Duration: ${job.duration}.${formatJobDetails(job)} Application status: ${app.status}.${feedback}`;
 
   return upsertChunk({
     userId: app.worker._id,
@@ -97,22 +120,16 @@ export async function indexApplicationChunk(applicationId) {
 export async function indexRatingChunk(ratingId) {
   const rating = await Rating.findById(ratingId)
     .populate('job', 'typeOfWork address')
-    .populate('fromUser', 'name role')
-    .populate('toUser', 'averageRating ratingCount');
+    .populate('fromUser', 'name role');
 
   if (!rating || !rating.job) return null;
 
   const fromName = rating.fromUser?.name || 'a user';
   const commentPart = rating.comment ? ` Comment: ${rating.comment}.` : '';
-  const summaryPart =
-    rating.toUser?.ratingCount > 0
-      ? ` Overall rating is now ${rating.toUser.averageRating.toFixed(1)} out of 5 stars from ${rating.toUser.ratingCount} ratings.`
-      : '';
-
-  const text = `Received ${rating.stars} out of 5 stars rating from ${fromName} for ${rating.job.typeOfWork} job at ${rating.job.address}.${commentPart}${summaryPart}`;
+  const text = `Received ${rating.stars} out of 5 stars rating from ${fromName} for ${rating.job.typeOfWork} job at ${rating.job.address}.${commentPart}`;
 
   return upsertChunk({
-    userId: rating.toUser._id,
+    userId: rating.toUser,
     sourceType: 'rating',
     sourceId: rating._id,
     text,
@@ -133,7 +150,12 @@ export async function indexCompletedJobChunk(jobId, workerId) {
 
   const recruiterName = job.recruiter?.name || 'a recruiter';
   const dateStr = formatDateShort(job.jobDate);
-  const text = `Completed ${job.typeOfWork} job at ${job.address} for ${recruiterName}, earning Rs ${job.wageAmount} ${formatWageUnit(job.wageUnit)}. Duration: ${job.duration}${dateStr ? ` (${dateStr})` : ''}. Job status: completed.`;
+  const scheduleInfo = [
+    job.employmentType === 'part_time' ? 'part-time' : 'full-time',
+    job.workingHoursPerDay && `${job.workingHoursPerDay} hrs/day`,
+    job.workingDaysPerWeek && `${job.workingDaysPerWeek} days/week`,
+  ].filter(Boolean).join(', ');
+  const text = `Completed ${job.typeOfWork} job at ${job.address} for ${recruiterName}, earning Rs ${job.wageAmount} ${formatWageUnit(job.wageUnit)}. Employment: ${scheduleInfo}. Duration: ${job.duration}${dateStr ? ` (${dateStr})` : ''}.${formatJobDetails(job)} Job status: completed.`;
 
   return upsertChunk({
     userId: workerId,
@@ -225,7 +247,7 @@ export async function retrieveUserChunks({ userId, queryText, topK }) {
       },
     ]);
   } catch (err) {
-    // Graceful fallback ONLY when Atlas $vectorSearch stage/index is unavailable
+    console.warn('[RAG] Atlas vector search failed; using user-filtered cosine fallback:', err.message);
     retrievalMode = 'user_filtered_cosine_fallback';
     const userChunks = await Chunk.find({ userId: userObjectId })
       .select('userId sourceType sourceId text metadata updatedAt embedding')
@@ -259,7 +281,7 @@ export async function retrieveUserChunks({ userId, queryText, topK }) {
       // Intent alignment boost
       let intentBoost = 0;
       if (qLower.includes('rating') || qLower.includes('star') || qLower.includes('review')) {
-        if (chunk.sourceType === 'rating') intentBoost = 0.08;
+        if (chunk.sourceType === 'rating' || chunk.sourceType === 'profile') intentBoost = 0.08;
       } else if (qLower.includes('application') || qLower.includes('applied') || qLower.includes('shortlist') || qLower.includes('status')) {
         if (chunk.sourceType === 'application') intentBoost = 0.08;
       } else if (qLower.includes('completed') || qLower.includes('past') || qLower.includes('worked')) {
@@ -319,6 +341,13 @@ export async function indexProfileChunk(userId) {
   if (user.availability) parts.push(`Availability: ${user.availability}.`);
   if (user.languages?.length) parts.push(`Languages: ${user.languages.join(', ')}.`);
   if (user.bio) parts.push(`About: ${user.bio}.`);
+  if (user.ratingCount > 0) {
+    parts.push(
+      `Average rating: ${Number(user.averageRating).toFixed(1)} out of 5 from ${user.ratingCount} ratings.`
+    );
+  } else {
+    parts.push('No ratings yet; this user is new to the platform.');
+  }
 
   return upsertChunk({
     userId: user._id,
@@ -333,33 +362,65 @@ export async function indexProfileChunk(userId) {
 }
 
 /**
- * Helper to ensure a user's existing records are indexed if missing (useful during initial setup).
+ * Index missing or stale worker records when a previous write-time embedding failed.
  */
-export async function syncUserChunksIfEmpty(userId) {
-  const existingCount = await Chunk.countDocuments({ userId });
-  if (existingCount > 0) return 0;
+export async function syncUserChunks(userId) {
+  const [user, applications, ratings, existingChunks] = await Promise.all([
+    User.findById(userId).lean(),
+    Application.find({ worker: userId }).select('_id job status updatedAt').lean(),
+    Rating.find({ toUser: userId }).select('_id updatedAt').lean(),
+    Chunk.find({ userId }).select('sourceType sourceId updatedAt metadata').lean(),
+  ]);
+  if (!user) return 0;
 
+  const chunksBySource = new Map(
+    existingChunks.map((chunk) => [
+      `${chunk.sourceType}:${chunk.sourceId.toString()}`,
+      chunk,
+    ])
+  );
+  const needsIndex = (sourceType, sourceId, sourceUpdatedAt) => {
+    const chunk = chunksBySource.get(`${sourceType}:${sourceId.toString()}`);
+    return (
+      !chunk ||
+      chunk.metadata?.schemaVersion !== RAG_CHUNK_SCHEMA_VERSION ||
+      !chunk.updatedAt ||
+      (sourceUpdatedAt && new Date(sourceUpdatedAt) > new Date(chunk.updatedAt))
+    );
+  };
   let indexed = 0;
-  const user = await User.findById(userId).lean();
-  if (user && (user.skills?.length || user.experience || user.preferredArea || user.bio)) {
+  if (needsIndex('profile', user._id, user.updatedAt)) {
     await indexProfileChunk(userId);
     indexed += 1;
   }
 
-  const apps = await Application.find({ worker: userId }).select('_id job status');
-  for (const app of apps) {
-    await indexApplicationChunk(app._id);
-    indexed += 1;
-    if (app.status === 'completed') {
-      await indexCompletedJobChunk(app.job, userId);
+  for (const application of applications) {
+    if (needsIndex('application', application._id, application.updatedAt)) {
+      await indexApplicationChunk(application._id);
       indexed += 1;
     }
   }
 
-  const ratings = await Rating.find({ toUser: userId }).select('_id');
+  const completedJobIds = applications
+    .filter((application) => application.status === 'completed')
+    .map((application) => application.job);
+  const completedJobs = completedJobIds.length
+    ? await Job.find({ _id: { $in: completedJobIds }, status: 'completed' })
+        .select('_id updatedAt')
+        .lean()
+    : [];
+  for (const job of completedJobs) {
+    if (needsIndex('job', job._id, job.updatedAt)) {
+      await indexCompletedJobChunk(job._id, userId);
+      indexed += 1;
+    }
+  }
+
   for (const rating of ratings) {
-    await indexRatingChunk(rating._id);
-    indexed += 1;
+    if (needsIndex('rating', rating._id, rating.updatedAt)) {
+      await indexRatingChunk(rating._id);
+      indexed += 1;
+    }
   }
 
   return indexed;

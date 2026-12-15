@@ -11,14 +11,18 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { apiRequest } from '../api/client';
+import { JobDescription } from '../components/JobDescription';
 import { RatingBadge } from '../components/RatingBadge';
 import {
   AREA_PRESETS,
   WORK_TYPES,
   formatDate,
-  formatWage,
+  formatEmploymentType,
+  formatJobDuration,
+  formatWageUnit,
   searchAreaCoordinates,
 } from '../utils/locations';
+import { IT_SECTOR_FILTER } from '../utils/itJobs';
 
 export function WorkerFeedPage({ onLocationUpdate }) {
   const [feedMode, setFeedMode] = useState('nearby'); // nearby | all
@@ -82,7 +86,9 @@ export function WorkerFeedPage({ onLocationUpdate }) {
         openParams.set('lat', String(coords.lat));
         openParams.set('lng', String(coords.lng));
       }
-      if (typeFilter !== 'All') {
+      if (typeFilter === IT_SECTOR_FILTER) {
+        openParams.set('jobSector', 'it');
+      } else if (typeFilter !== 'All') {
         openParams.set('typeOfWork', typeFilter);
       }
 
@@ -94,7 +100,9 @@ export function WorkerFeedPage({ onLocationUpdate }) {
           lng: String(coords.lng),
           radius: String(radius),
         });
-        if (typeFilter !== 'All') {
+        if (typeFilter === IT_SECTOR_FILTER) {
+          nearbyParams.set('jobSector', 'it');
+        } else if (typeFilter !== 'All') {
           nearbyParams.set('typeOfWork', typeFilter);
         }
         requests.push(apiRequest(`/jobs/nearby?${nearbyParams.toString()}`));
@@ -160,11 +168,11 @@ export function WorkerFeedPage({ onLocationUpdate }) {
 
   return (
     <div className="stack-lg">
-      {/* Page Header & Segmented Switch */}
-      <div className="row-between" style={{ flexWrap: 'wrap' }}>
-        <div>
+      <div className="page-hero page-hero-worker">
+        <div className="page-hero-copy">
+          <span className="page-eyebrow">Opportunities near you</span>
           <h1 className="page-title">Find Work</h1>
-          <p className="muted" style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 2 }}>
+          <p className="page-hero-location">
             <MapPin size={14} color="var(--brand)" /> {locationLabel}
           </p>
         </div>
@@ -278,7 +286,7 @@ export function WorkerFeedPage({ onLocationUpdate }) {
 
         {/* Horizontal Filter Rail */}
         <div className="filter-scroll">
-          {['All', ...WORK_TYPES].map((wt) => (
+          {['All', IT_SECTOR_FILTER, ...WORK_TYPES].map((wt) => (
             <button
               key={wt}
               type="button"
@@ -360,6 +368,9 @@ export function WorkerFeedPage({ onLocationUpdate }) {
                         <h2 style={{ fontSize: '1.05rem', fontWeight: 700, lineHeight: 1.25 }}>
                           {job.typeOfWork}
                         </h2>
+                        {job.jobSector === 'it' && (
+                          <span className="badge badge-accent">IT &amp; Technology</span>
+                        )}
                         {job.distanceKm !== null && job.distanceKm !== undefined ? (
                           <span className="caption tabular">
                             {job.distanceKm} km away
@@ -375,20 +386,12 @@ export function WorkerFeedPage({ onLocationUpdate }) {
                         ₹{job.wageAmount}
                       </div>
                       <div className="wage-unit">
-                        {job.wageUnit === 'per_hour'
-                          ? 'per hour'
-                          : job.wageUnit === 'per_job'
-                          ? 'per job'
-                          : 'per day'}
+                        {formatWageUnit(job.wageUnit)}
                       </div>
                     </div>
                   </div>
 
-                  {job.description && (
-                    <p className="muted" style={{ fontSize: '0.86rem' }}>
-                      {job.description}
-                    </p>
-                  )}
+                  <JobDescription job={job} />
 
                   <div className="stack-xs" style={{ fontSize: '0.83rem', color: 'var(--ink-secondary)' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -398,7 +401,9 @@ export function WorkerFeedPage({ onLocationUpdate }) {
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <Clock size={14} color="var(--ink-muted)" />
                       <span>
-                        {job.timing} • {formatDate(job.jobDate)} • {job.duration}
+                        {job.timing} • {formatDate(job.jobDate)} •{' '}
+                        {formatEmploymentType(job.employmentType, job.workingHoursPerDay, job.workingDaysPerWeek)} •{' '}
+                        {formatJobDuration(job.duration, job.durationMonths, job.durationDays)}
                       </span>
                     </div>
                   </div>

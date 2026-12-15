@@ -1,11 +1,116 @@
 import express from 'express';
 import mongoose from 'mongoose';
 import { Application } from '../models/Application.js';
-import { Job, WAGE_UNITS } from '../models/Job.js';
+import {
+  EMPLOYMENT_TYPES,
+  Job,
+  LEGACY_WAGE_UNITS,
+  WAGE_UNITS,
+} from '../models/Job.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { indexApplicationChunk, indexCompletedJobChunk } from '../services/ragService.js';
 
 const router = express.Router();
+
+const JOB_DESCRIPTION_FIELD_LIMITS = {
+  description: 400,
+  responsibilities: 1200,
+  requirements: 1000,
+  benefits: 1000,
+};
+const JOB_SECTORS = ['general', 'it'];
+
+function normalizeTechnologySkills(value) {
+  if (!Array.isArray(value)) {
+    return { error: 'Technology skills must be provided as a list.' };
+  }
+  const skills = [];
+  const seen = new Set();
+  for (const item of value) {
+    if (typeof item !== 'string') {
+      return { error: 'Each technology skill must be text.' };
+    }
+    const skill = item.trim();
+    if (!skill) continue;
+    if (skill.length > 60) {
+      return { error: 'Technology skills must be 60 characters or fewer.' };
+    }
+    const normalized = skill.toLowerCase();
+    if (!seen.has(normalized)) {
+      seen.add(normalized);
+      skills.push(skill);
+    }
+  }
+  if (skills.length > 20) {
+    return { error: 'A job can list up to 20 technology skills.' };
+  }
+  return { skills };
+}
+
+function getJobDescriptionError(fields) {
+  for (const [field, maxLength] of Object.entries(JOB_DESCRIPTION_FIELD_LIMITS)) {
+    if (String(fields[field] || '').trim().length > maxLength) {
+      return `${field} must be ${maxLength} characters or fewer.`;
+    }
+  }
+  return '';
+}
+
+function parseJobDurationInput({ durationMonths, durationDays }) {
+  const hasMonths =
+    durationMonths !== undefined && durationMonths !== null && durationMonths !== '';
+  const hasDays =
+    durationDays !== undefined && durationDays !== null && durationDays !== '';
+
+  if (hasMonths && hasDays) {
+    return { error: 'Provide duration in either days or months, not both.' };
+  }
+  if (!hasMonths && !hasDays) {
+    return { error: 'Duration must be a whole number of days or months.' };
+  }
+
+  if (hasDays) {
+    const parsedDays = Number(durationDays);
+    if (!Number.isInteger(parsedDays) || parsedDays < 1) {
+      return { error: 'Duration must be a whole number of days.' };
+    }
+    return {
+      duration: `${parsedDays} ${parsedDays === 1 ? 'day' : 'days'}`,
+      durationDays: parsedDays,
+      durationMonths: null,
+    };
+  }
+
+  const parsedMonths = Number(durationMonths);
+  if (!Number.isInteger(parsedMonths) || parsedMonths < 1) {
+    return { error: 'Duration must be a whole number of months.' };
+  }
+  return {
+    duration: `${parsedMonths} ${parsedMonths === 1 ? 'month' : 'months'}`,
+    durationMonths: parsedMonths,
+    durationDays: null,
+  };
+}
+
+function parseOptionalPositiveNumber(value, { min, max, integer = false, label }) {
+  if (value === undefined || value === null || value === '') {
+    return { value: null };
+  }
+  const parsed = Number(value);
+  if (
+    Number.isNaN(parsed) ||
+    parsed < min ||
+    parsed > max ||
+    (integer && !Number.isInteger(parsed))
+  ) {
+    return {
+      error: integer
+        ? `${label} must be a whole number between ${min} and ${max}.`
+        : `${label} must be between ${min} and ${max}.`,
+    };
+  }
+  return { value: parsed };
+}
 
 function isDateInPast(dateInput) {
   const d = new Date(dateInput);
@@ -21,25 +126,77 @@ function isDateInPast(dateInput) {
  * POST /api/jobs
  * Recruiter creates a new job posting with GeoJSON location.
  */
-router.post('/', authenticate, requireRole('recruiter'), async (req, res, next) => {
+router.post('/', authenticate, requireRole('recruiter', 'admin'), async (req, res, next) => {
   try {
     const {
       typeOfWork,
+      jobSector = 'general',
+      itRole,
+      technologySkills = [],
+      requiredExperience,
       description,
+      responsibilities,
+      requirements,
+      benefits,
       address,
       lat,
       lng,
       wageAmount,
       wageUnit,
+      employmentType,
+      workingHoursPerDay,
+      workingDaysPerWeek,
       timing,
       jobDate,
       duration,
+      durationMonths,
+      durationDays,
     } = req.body;
 
-    if (!typeOfWork || !address || !timing || !jobDate || !duration) {
+    if (!JOB_SECTORS.includes(jobSector)) {
+      return res.status(400).json({ error: 'Invalid job sector.' });
+    }
+
+    if (
+      jobSector === 'it' &&
+      (typeof itRole !== 'string' || typeof requiredExperience !== 'string')
+    ) {
+      return res.status(400).json({ error: 'IT role and required experience must be text.' });
+    }
+    const cleanItRole = typeof itRole === 'string' ? itRole.trim() : '';
+    const cleanRequiredExperience =
+      typeof requiredExperience === 'string' ? requiredExperience.trim() : '';
+    const normalizedTechnologySkills = normalizeTechnologySkills(technologySkills);
+    if (normalizedTechnologySkills.error) {
+      return res.status(400).json({ error: normalizedTechnologySkills.error });
+    }
+    if (jobSector === 'it') {
+      if (!cleanItRole || cleanItRole.length > 80) {
+        return res.status(400).json({ error: 'IT role is required and must be 80 characters or fewer.' });
+      }
+      if (normalizedTechnologySkills.skills.length === 0) {
+        return res.status(400).json({ error: 'Select at least one technology skill for an IT job.' });
+      }
+      if (!cleanRequiredExperience || cleanRequiredExperience.length > 60) {
+        return res.status(400).json({ error: 'Required experience is required and must be 60 characters or fewer.' });
+      }
+    }
+
+    const cleanTypeOfWork = jobSector === 'it' ? cleanItRole : String(typeOfWork || '').trim();
+    if (!cleanTypeOfWork || !address || !timing || !jobDate) {
       return res.status(400).json({
-        error: 'Type of work, address, timing, date, and duration are required.',
+        error: 'Type of work, address, timing, and date are required.',
       });
+    }
+
+    const descriptionError = getJobDescriptionError({
+      description,
+      responsibilities,
+      requirements,
+      benefits,
+    });
+    if (descriptionError) {
+      return res.status(400).json({ error: descriptionError });
     }
 
     const parsedLat = Number(lat);
@@ -53,7 +210,7 @@ router.post('/', authenticate, requireRole('recruiter'), async (req, res, next) 
       parsedLng > 180
     ) {
       return res.status(400).json({
-        error: 'Please provide a valid job location on the map.',
+      error: 'Please provide a valid company location.',
       });
     }
 
@@ -62,8 +219,36 @@ router.post('/', authenticate, requireRole('recruiter'), async (req, res, next) 
       return res.status(400).json({ error: 'Wage must be a positive number.' });
     }
 
-    if (!WAGE_UNITS.includes(wageUnit || 'per_day')) {
+    if (!WAGE_UNITS.includes(wageUnit || 'per_month')) {
       return res.status(400).json({ error: 'Invalid wage unit.' });
+    }
+
+    if (!EMPLOYMENT_TYPES.includes(employmentType || 'full_time')) {
+      return res.status(400).json({ error: 'Invalid employment type.' });
+    }
+
+    const parsedHours = parseOptionalPositiveNumber(workingHoursPerDay, {
+      min: 0.5,
+      max: 24,
+      label: 'Working hours per day',
+    });
+    if (parsedHours.error) {
+      return res.status(400).json({ error: parsedHours.error });
+    }
+
+    const parsedDaysPerWeek = parseOptionalPositiveNumber(workingDaysPerWeek, {
+      min: 1,
+      max: 7,
+      integer: true,
+      label: 'Working days per week',
+    });
+    if (parsedDaysPerWeek.error) {
+      return res.status(400).json({ error: parsedDaysPerWeek.error });
+    }
+
+    const parsedDuration = parseJobDurationInput({ durationMonths, durationDays });
+    if (parsedDuration.error) {
+      return res.status(400).json({ error: parsedDuration.error });
     }
 
     if (isDateInPast(jobDate)) {
@@ -72,18 +257,30 @@ router.post('/', authenticate, requireRole('recruiter'), async (req, res, next) 
 
     const job = await Job.create({
       recruiter: req.user.userId,
-      typeOfWork: String(typeOfWork).trim(),
+      typeOfWork: cleanTypeOfWork,
+      jobSector,
+      itRole: jobSector === 'it' ? cleanItRole : '',
+      technologySkills: jobSector === 'it' ? normalizedTechnologySkills.skills : [],
+      requiredExperience: jobSector === 'it' ? cleanRequiredExperience : '',
       description: String(description || '').trim(),
+      responsibilities: String(responsibilities || '').trim(),
+      requirements: String(requirements || '').trim(),
+      benefits: String(benefits || '').trim(),
       address: String(address).trim(),
       location: {
         type: 'Point',
         coordinates: [parsedLng, parsedLat],
       },
       wageAmount: parsedWage,
-      wageUnit: wageUnit || 'per_day',
+      wageUnit: wageUnit || 'per_month',
+      employmentType: employmentType || 'full_time',
+      workingHoursPerDay: parsedHours.value,
+      workingDaysPerWeek: parsedDaysPerWeek.value,
       timing: String(timing).trim(),
       jobDate: new Date(jobDate),
-      duration: String(duration).trim(),
+      duration: parsedDuration.duration,
+      durationMonths: parsedDuration.durationMonths,
+      durationDays: parsedDuration.durationDays,
       status: 'open',
     });
 
@@ -107,7 +304,9 @@ router.get('/preview', async (req, res, next) => {
       .sort({ createdAt: -1 })
       .limit(6)
       .populate('recruiter', 'name averageRating ratingCount')
-      .select('typeOfWork description address wageAmount wageUnit timing jobDate duration')
+      .select(
+        'typeOfWork jobSector itRole technologySkills requiredExperience description responsibilities requirements benefits address wageAmount wageUnit employmentType workingHoursPerDay workingDaysPerWeek timing jobDate duration durationMonths durationDays'
+      )
       .lean();
     res.json({ jobs });
   } catch (err) {
@@ -136,6 +335,11 @@ function haversineKm(lat1, lng1, lat2, lng2) {
 router.get('/open', authenticate, async (req, res, next) => {
   try {
     const query = { status: 'open' };
+    const sectorFilter = String(req.query.jobSector || '').trim();
+    if (sectorFilter && !JOB_SECTORS.includes(sectorFilter)) {
+      return res.status(400).json({ error: 'Invalid job sector filter.' });
+    }
+    if (sectorFilter) query.jobSector = sectorFilter;
     const typeFilter = String(req.query.typeOfWork || '').trim();
     if (typeFilter && typeFilter.toLowerCase() !== 'all') {
       query.typeOfWork = {
@@ -202,6 +406,11 @@ router.get('/nearby', authenticate, async (req, res, next) => {
     const maxDistanceMeters = radiusKm * 1000;
 
     const matchQuery = { status: 'open' };
+    const sectorFilter = String(req.query.jobSector || '').trim();
+    if (sectorFilter && !JOB_SECTORS.includes(sectorFilter)) {
+      return res.status(400).json({ error: 'Invalid job sector filter.' });
+    }
+    if (sectorFilter) matchQuery.jobSector = sectorFilter;
     const typeFilter = String(req.query.typeOfWork || '').trim();
     if (typeFilter && typeFilter.toLowerCase() !== 'all') {
       matchQuery.typeOfWork = { $regex: new RegExp(`^${typeFilter.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') };
@@ -230,14 +439,26 @@ router.get('/nearby', authenticate, async (req, res, next) => {
       {
         $project: {
           typeOfWork: 1,
+          jobSector: 1,
+          itRole: 1,
+          technologySkills: 1,
+          requiredExperience: 1,
           description: 1,
+          responsibilities: 1,
+          requirements: 1,
+          benefits: 1,
           address: 1,
           location: 1,
           wageAmount: 1,
           wageUnit: 1,
+          employmentType: 1,
+          workingHoursPerDay: 1,
+          workingDaysPerWeek: 1,
           timing: 1,
           jobDate: 1,
           duration: 1,
+          durationMonths: 1,
+          durationDays: 1,
           status: 1,
           createdAt: 1,
           distanceKm: { $round: [{ $divide: ['$distanceMeters', 1000] }, 2] },
@@ -281,9 +502,13 @@ router.get('/nearby', authenticate, async (req, res, next) => {
  * GET /api/jobs/my
  * Recruiter lists their own posted jobs with applicant counts.
  */
-router.get('/my', authenticate, requireRole('recruiter'), async (req, res, next) => {
+router.get('/my', authenticate, requireRole('recruiter', 'admin'), async (req, res, next) => {
   try {
-    const jobs = await Job.find({ recruiter: req.user.userId }).sort({ createdAt: -1 }).lean();
+    const filter = req.user.role === 'admin' ? {} : { recruiter: req.user.userId };
+    const jobs = await Job.find(filter)
+      .sort({ createdAt: -1 })
+      .populate('recruiter', 'name')
+      .lean();
     const jobIds = jobs.map((j) => j._id);
 
     const counts = await Application.aggregate([
@@ -344,26 +569,41 @@ router.get('/:id', authenticate, async (req, res, next) => {
  * PATCH /api/jobs/:id
  * Recruiter updates or closes their own job.
  */
-router.patch('/:id', authenticate, requireRole('recruiter'), async (req, res, next) => {
+router.patch('/:id', authenticate, requireRole('recruiter', 'admin'), async (req, res, next) => {
   try {
     const job = await Job.findById(req.params.id);
     if (!job) {
       return res.status(404).json({ error: 'Job not found.' });
     }
-    if (job.recruiter.toString() !== req.user.userId) {
+    if (req.user.role !== 'admin' && job.recruiter.toString() !== req.user.userId) {
       return res.status(403).json({ error: 'You can only edit your own job postings.' });
     }
 
     const allowedFields = [
       'typeOfWork',
       'description',
+      'responsibilities',
+      'requirements',
+      'benefits',
       'address',
       'wageAmount',
       'wageUnit',
+      'employmentType',
+      'workingHoursPerDay',
+      'workingDaysPerWeek',
       'timing',
       'jobDate',
       'duration',
     ];
+
+    const hasDurationMonthsInput =
+      req.body.durationMonths !== undefined &&
+      req.body.durationMonths !== null &&
+      req.body.durationMonths !== '';
+    const hasDurationDaysInput =
+      req.body.durationDays !== undefined &&
+      req.body.durationDays !== null &&
+      req.body.durationDays !== '';
 
     for (const field of allowedFields) {
       if (req.body[field] !== undefined) {
@@ -379,21 +619,122 @@ router.patch('/:id', authenticate, requireRole('recruiter'), async (req, res, ne
           }
           job.jobDate = new Date(req.body.jobDate);
         } else if (field === 'wageUnit') {
-          if (!WAGE_UNITS.includes(req.body.wageUnit)) {
+          const unchangedLegacyUnit =
+            req.body.wageUnit === job.wageUnit && LEGACY_WAGE_UNITS.includes(job.wageUnit);
+          if (!WAGE_UNITS.includes(req.body.wageUnit) && !unchangedLegacyUnit) {
             return res.status(400).json({ error: 'Invalid wage unit.' });
           }
           job.wageUnit = req.body.wageUnit;
+        } else if (field === 'employmentType') {
+          if (!EMPLOYMENT_TYPES.includes(req.body.employmentType)) {
+            return res.status(400).json({ error: 'Invalid employment type.' });
+          }
+          job.employmentType = req.body.employmentType;
+        } else if (field === 'workingHoursPerDay') {
+          const parsedHours = parseOptionalPositiveNumber(req.body.workingHoursPerDay, {
+            min: 0.5,
+            max: 24,
+            label: 'Working hours per day',
+          });
+          if (parsedHours.error) {
+            return res.status(400).json({ error: parsedHours.error });
+          }
+          job.workingHoursPerDay = parsedHours.value;
+        } else if (field === 'workingDaysPerWeek') {
+          const parsedDaysPerWeek = parseOptionalPositiveNumber(req.body.workingDaysPerWeek, {
+            min: 1,
+            max: 7,
+            integer: true,
+            label: 'Working days per week',
+          });
+          if (parsedDaysPerWeek.error) {
+            return res.status(400).json({ error: parsedDaysPerWeek.error });
+          }
+          job.workingDaysPerWeek = parsedDaysPerWeek.value;
+        } else if (Object.hasOwn(JOB_DESCRIPTION_FIELD_LIMITS, field)) {
+          const value = String(req.body[field] || '').trim();
+          const maxLength = JOB_DESCRIPTION_FIELD_LIMITS[field];
+          if (value.length > maxLength) {
+            return res.status(400).json({
+              error: `${field} must be ${maxLength} characters or fewer.`,
+            });
+          }
+          job[field] = value;
         } else {
           job[field] = String(req.body[field]).trim();
         }
       }
     }
 
+    if (hasDurationMonthsInput || hasDurationDaysInput) {
+      const parsedDuration = parseJobDurationInput({
+        durationMonths: req.body.durationMonths,
+        durationDays: req.body.durationDays,
+      });
+      if (parsedDuration.error) {
+        return res.status(400).json({ error: parsedDuration.error });
+      }
+      job.duration = parsedDuration.duration;
+      job.durationMonths = parsedDuration.durationMonths;
+      job.durationDays = parsedDuration.durationDays;
+    }
+
+    if (req.body.jobSector !== undefined) {
+      if (!JOB_SECTORS.includes(req.body.jobSector)) {
+        return res.status(400).json({ error: 'Invalid job sector.' });
+      }
+      job.jobSector = req.body.jobSector;
+    }
+
+    if (req.body.itRole !== undefined) {
+      if (typeof req.body.itRole !== 'string' || req.body.itRole.trim().length > 80) {
+        return res.status(400).json({ error: 'IT role must be 80 characters or fewer.' });
+      }
+      job.itRole = req.body.itRole.trim();
+    }
+
+    if (req.body.technologySkills !== undefined) {
+      const normalizedTechnologySkills = normalizeTechnologySkills(req.body.technologySkills);
+      if (normalizedTechnologySkills.error) {
+        return res.status(400).json({ error: normalizedTechnologySkills.error });
+      }
+      job.technologySkills = normalizedTechnologySkills.skills;
+    }
+
+    if (req.body.requiredExperience !== undefined) {
+      if (
+        typeof req.body.requiredExperience !== 'string' ||
+        req.body.requiredExperience.trim().length > 60
+      ) {
+        return res.status(400).json({
+          error: 'Required experience must be 60 characters or fewer.',
+        });
+      }
+      job.requiredExperience = req.body.requiredExperience.trim();
+    }
+
+    if (job.jobSector === 'it') {
+      if (!job.itRole) {
+        return res.status(400).json({ error: 'IT role is required for an IT job.' });
+      }
+      if (job.technologySkills.length === 0) {
+        return res.status(400).json({ error: 'Select at least one technology skill for an IT job.' });
+      }
+      if (!job.requiredExperience) {
+        return res.status(400).json({ error: 'Required experience is required for an IT job.' });
+      }
+      job.typeOfWork = job.itRole;
+    } else {
+      job.itRole = '';
+      job.technologySkills = [];
+      job.requiredExperience = '';
+    }
+
     if (req.body.lat !== undefined && req.body.lng !== undefined) {
       const parsedLat = Number(req.body.lat);
       const parsedLng = Number(req.body.lng);
       if (Number.isNaN(parsedLat) || Number.isNaN(parsedLng)) {
-        return res.status(400).json({ error: 'Invalid map coordinates.' });
+        return res.status(400).json({ error: 'Invalid company location coordinates.' });
       }
       job.location = { type: 'Point', coordinates: [parsedLng, parsedLat] };
     }
@@ -418,13 +759,13 @@ router.patch('/:id', authenticate, requireRole('recruiter'), async (req, res, ne
  * PATCH /api/jobs/:id/complete
  * Recruiter marks an in_progress job as completed, updates hired application, and triggers RAG indexing.
  */
-router.patch('/:id/complete', authenticate, requireRole('recruiter'), async (req, res, next) => {
+router.patch('/:id/complete', authenticate, requireRole('recruiter', 'admin'), async (req, res, next) => {
   try {
     const job = await Job.findById(req.params.id);
     if (!job) {
       return res.status(404).json({ error: 'Job not found.' });
     }
-    if (job.recruiter.toString() !== req.user.userId) {
+    if (req.user.role !== 'admin' && job.recruiter.toString() !== req.user.userId) {
       return res.status(403).json({ error: 'Only the recruiter who posted this job can complete it.' });
     }
     if (job.status === 'completed') {

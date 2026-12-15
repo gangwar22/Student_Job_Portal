@@ -4,14 +4,15 @@ import { Job } from '../models/Job.js';
 import { User } from '../models/User.js';
 import { Application } from '../models/Application.js';
 import { Rating } from '../models/Rating.js';
-import { authenticate } from '../middleware/auth.js';
+import { authenticate, requireRole } from '../middleware/auth.js';
 import { generateGroundedAnswer, getActiveAiInfo } from '../services/aiService.js';
 import {
   indexApplicationChunk,
   indexCompletedJobChunk,
+  indexProfileChunk,
   indexRatingChunk,
   retrieveUserChunks,
-  syncUserChunksIfEmpty,
+  syncUserChunks,
 } from '../services/ragService.js';
 
 const router = express.Router();
@@ -25,7 +26,7 @@ const router = express.Router();
  * 4. Generate short grounded plain-text answer for Piper TTS playback
  * 5. Return answer + retrieved chunks & scores for transparency/debug view
  */
-router.post('/ask', authenticate, async (req, res, next) => {
+router.post('/ask', authenticate, requireRole('worker'), async (req, res, next) => {
   const startedAt = Date.now();
   try {
     const question = String(req.body.question || '').trim();
@@ -46,8 +47,8 @@ router.post('/ask', authenticate, async (req, res, next) => {
       });
     }
 
-    // Lazily ensure existing records are indexed if user has no chunks yet
-    await syncUserChunksIfEmpty(userId);
+    // Repair missing or stale chunks after transient write-time embedding failures.
+    await syncUserChunks(userId);
 
     // Retrieve & rerank user's own chunks (strictly filtered by userId)
     const retrieval = await retrieveUserChunks({
@@ -85,11 +86,24 @@ router.post('/ask', authenticate, async (req, res, next) => {
         {
           $project: {
             typeOfWork: 1,
+            jobSector: 1,
+            itRole: 1,
+            technologySkills: 1,
+            requiredExperience: 1,
+            description: 1,
+            responsibilities: 1,
+            requirements: 1,
+            benefits: 1,
             address: 1,
             wageAmount: 1,
             wageUnit: 1,
+            employmentType: 1,
+            workingHoursPerDay: 1,
+            workingDaysPerWeek: 1,
             timing: 1,
             duration: 1,
+            durationMonths: 1,
+            durationDays: 1,
             distanceKm: { $round: [{ $divide: ['$distanceMeters', 1000] }, 2] },
             recruiter: {
               name: '$recruiterInfo.name',
@@ -123,10 +137,24 @@ router.post('/ask', authenticate, async (req, res, next) => {
         nearbyJobsUsed: nearbyJobs.map((j) => ({
           id: j._id.toString(),
           typeOfWork: j.typeOfWork,
+          jobSector: j.jobSector,
+          itRole: j.itRole,
+          technologySkills: j.technologySkills,
+          requiredExperience: j.requiredExperience,
+          description: j.description,
+          responsibilities: j.responsibilities,
+          requirements: j.requirements,
+          benefits: j.benefits,
           address: j.address,
           distanceKm: j.distanceKm,
           wageAmount: j.wageAmount,
           wageUnit: j.wageUnit,
+          employmentType: j.employmentType,
+          workingHoursPerDay: j.workingHoursPerDay,
+          workingDaysPerWeek: j.workingDaysPerWeek,
+          duration: j.duration,
+          durationMonths: j.durationMonths,
+          durationDays: j.durationDays,
         })),
         latencyMs: Date.now() - startedAt,
       },
@@ -140,7 +168,7 @@ router.post('/ask', authenticate, async (req, res, next) => {
  * GET /api/assistant/chunks
  * Retrieval debug endpoint: lists all RAG chunks indexed for the logged-in user only.
  */
-router.get('/chunks', authenticate, async (req, res, next) => {
+router.get('/chunks', authenticate, requireRole('worker'), async (req, res, next) => {
   try {
     const chunks = await Chunk.find({ userId: req.user.userId })
       .sort({ updatedAt: -1 })
@@ -169,10 +197,11 @@ router.get('/chunks', authenticate, async (req, res, next) => {
  * POST /api/assistant/reindex
  * Rebuild vector chunks for the authenticated user's own applications, completed jobs, and ratings.
  */
-router.post('/reindex', authenticate, async (req, res, next) => {
+router.post('/reindex', authenticate, requireRole('worker'), async (req, res, next) => {
   try {
     const userId = req.user.userId;
-    let indexed = 0;
+    await indexProfileChunk(userId);
+    let indexed = 1;
 
     const apps = await Application.find({ worker: userId }).select('_id job status');
     for (const app of apps) {
